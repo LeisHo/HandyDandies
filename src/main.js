@@ -15569,15 +15569,31 @@ function unwindWristAccum(hand, start, progress, closest) {
 }
 function wristAccumSnapshot(hand) { const a = hand._wristAccum; return a ? { splay: a.splay, bend: a.bend, rot: a.rot } : null }
 // ---- Wrist Crop group of the click functions (2026-11-28) ----
-// Unlike Wrist (degrees ADDED on top), Wrist Crop SETS the crop: a state { v, k } means "shown crop = the hand's own crop blended k of the way to v" (v and k are 0..1). hand._cfCropBase is what finished ramps / laps have baked in (so a function that is
-// interrupted, or a later function, starts from there), hand._cfCrop is what is shown. A function moves the state toward its own value with its (Progression-Curve shaped) progress; a negative progress (Oscillate inverse) moves back toward the hand's own
-// crop; the retransition fades k to 0. The blend happens in updateRenderOrder() on top of the damped own crop (clickCropApplied()), so the hand's own Wrist Cropping stays live underneath. "Crop Wrist (Master On/Off)" off still means a full arm.
-function cropCompose(a, v, w) {
-  const base = a || { v: 0, k: 0 }
+// Unlike Wrist (degrees ADDED on top), Wrist Crop SETS the crop. RULE (2026-11-29, direct request: "if target wrist crop is more than the cursor crop value, keep the cursor value while the progression curve sets the value less than the cursor crop value,
+// but when it exceeds it, then you switch to the progression crop value. same goes for if the wrist crop value is lesser"; start point chosen: the opposite end). With c = the crop underneath (the hand's own cursor-tracked crop), v = the function's value
+// and k = its (Progression-Curve shaped) progress, all 0..1: if c <= v the progression value is v * k (rising from 0) and the hand shows max(c, v * k); if c >= v it is 1 - (1 - v) * k (falling from 1) and the hand shows min(c, 1 - (1 - v) * k).
+// Both give v when c = v, so the shown crop is continuous while the cursor value moves across the target; at k = 0 it is c, at k = 1 it is v whatever the cursor does. The comparison is live, every frame (see cropRule()).
+// State per hand: a list of layers { v, k }, each applied on top of the one before. hand._cfCropBase is what finished ramps / laps have baked in (an interrupted or later function starts from there), hand._cfCrop is what is shown. A finished layer (k = 1)
+// replaces everything under it. A negative progress (Oscillate inverse) takes the top layer back; the retransition takes every layer's k to 0. Applied in updateRenderOrder() on top of the damped own crop (clickCropApplied()).
+// "Crop Wrist (Master On/Off)" off still means a full arm.
+function cropRule(c, v, k) { return c <= v ? Math.max(c, v * k) : Math.min(c, 1 - (1 - v) * k) }
+const CROP_MAX_LAYERS = 6 // only cut-short layers stack up; a cap so they cannot grow without bound (arbitrary)
+function cropLayersCopy(a) { return a ? a.map((l) => ({ v: l.v, k: l.k })) : null }
+// The layers after adding progress w toward v. The same value again only raises that layer's progress (a stop phase or a lap re-reporting its progress never counts twice).
+function cropLayerPush(layers, v, w) {
+  const out = cropLayersCopy(layers) || []
   const f = Math.min(Math.max(w, -1), 1)
-  if (f > 0) { const k = 1 - (1 - base.k) * (1 - f); return { v: k > 0 ? (base.v * base.k * (1 - f) + v * f) / k : v, k } }
-  if (f < 0) return { v: base.v, k: base.k * (1 + f) }
-  return { v: base.v, k: base.k }
+  const top = out[out.length - 1]
+  if (f >= 1) return [{ v, k: 1 }]
+  if (f > 0) {
+    if (top && top.v === v) top.k = Math.max(top.k, f)
+    else out.push({ v, k: f })
+    while (out.length > CROP_MAX_LAYERS) out.shift()
+  } else if (f < 0 && top) {
+    top.k *= 1 + f
+    if (!(top.k > 0)) out.pop()
+  }
+  return out.length ? out : null
 }
 function wristCropCurveOn(p) { return !!cfg[`${p}WristCropEnabled`] && !!cfg[`${p}WristCropCurveEnabled`] }
 function captureWristCropNorm(hand, p) {
@@ -15600,26 +15616,28 @@ function refreshCropLive(hand, p, ps) {
   const base = hand._cfCropBase, on = !!cfg[`${p}WristCropEnabled`]
   if (!base && !on) return
   const w = ps.cr !== undefined ? ps.cr : ps.o
-  hand._cfCrop = on && w ? cropCompose(base, wristCropTarget(hand, p), w) : (base ? { v: base.v, k: base.k } : null)
+  hand._cfCrop = on && w ? cropLayerPush(base, wristCropTarget(hand, p), w) : cropLayersCopy(base)
 }
 function bakeCropIntoAccum(hand, p, f) {
   const w = f.cr !== undefined ? f.cr : f.o
   if (!cfg[`${p}WristCropEnabled`] || !w) return
-  hand._cfCropBase = cropCompose(hand._cfCropBase, wristCropTarget(hand, p), w)
-  hand._cfCrop = { v: hand._cfCropBase.v, k: hand._cfCropBase.k }
+  hand._cfCropBase = cropLayerPush(hand._cfCropBase, wristCropTarget(hand, p), w)
+  hand._cfCrop = cropLayersCopy(hand._cfCropBase)
 }
-function cropAccumSnapshot(hand) { const a = hand._cfCropBase; return a ? { v: a.v, k: a.k } : null }
+function cropAccumSnapshot(hand) { return cropLayersCopy(hand._cfCropBase) }
+// `start` with every layer's progress multiplied by f (0 = gone).
+function cropLayersScaled(start, f) { return start && f > 0 ? start.map((l) => ({ v: l.v, k: l.k * f })) : null }
 function unwindCropAccum(hand, start, progress) {
   if (!start && !hand._cfCropBase) return
-  const rem = 1 - Math.min(Math.max(progress, 0), 1)
-  const next = start && rem > 0 ? { v: start.v, k: start.k * rem } : null
-  hand._cfCropBase = next
-  hand._cfCrop = next ? { v: next.v, k: next.k } : null
+  hand._cfCropBase = cropLayersScaled(start, 1 - Math.min(Math.max(progress, 0), 1))
+  hand._cfCrop = cropLayersCopy(hand._cfCropBase)
 }
 function clickCropApplied(hand, ownT) {
-  const c = hand._cfCrop
-  if (!c || !(c.k > 0) || !cfg.cropWristEnabled) return ownT
-  return ownT + (c.v - ownT) * c.k
+  const layers = hand._cfCrop
+  if (!layers || !cfg.cropWristEnabled) return ownT
+  let t = ownT
+  for (const l of layers) t = cropRule(t, l.v, l.k)
+  return t
 }
 function applyOffsetRotationToHand(hand, p, progressIn) {
   const pr = normOffsetProgress(progressIn)
@@ -15982,7 +16000,7 @@ function orphTouches(p, cat) {
 function orphHasAmount(hand, cat) {
   if (cat === 'offset') { const a = hand._customOffsetAccum; return !!a && (a.x !== 0 || a.y !== 0 || a.z !== 0) }
   if (cat === 'rot') return !!((hand._customRotationAccum && !isIdentityQuat(hand._customRotationAccum)) || (hand._customBaseRotAccum && !isIdentityQuat(hand._customBaseRotAccum)) || (hand._customCursorRigid && !isIdentityQuat(hand._customCursorRigid.q)))
-  if (cat === 'crop') return !!hand._cfCropBase && hand._cfCropBase.k > 0
+  if (cat === 'crop') return !!hand._cfCropBase
   const w = hand._wristAccum
   return !!w && (w.splay !== 0 || w.bend !== 0 || w.rot !== 0)
 }
@@ -16035,8 +16053,8 @@ function orphWrite(hand, o, f) {
     if (hand._customCursorRigid && s.cursor) { hand._customCursorRigid.q.identity().slerp(s.cursor.q, f); hand._customCursorRigid.t.copy(s.cursor.t).multiplyScalar(f) }
   }
   if (c.includes('crop') && s.crop) {
-    hand._cfCropBase = { v: s.crop.v, k: s.crop.k * f }
-    hand._cfCrop = { v: hand._cfCropBase.v, k: hand._cfCropBase.k }
+    hand._cfCropBase = cropLayersScaled(s.crop, f)
+    hand._cfCrop = cropLayersCopy(hand._cfCropBase)
   }
   if (c.includes('wrist') && s.wrist) {
     const acc = hand._wristAccum || (hand._wristAccum = { splay: 0, bend: 0, rot: 0 })
@@ -17470,7 +17488,7 @@ function updateClickHoldPoseForHand(hand, p, live, minLiveDist, liveDistRange, n
         const lapSeg = Math.max(stopOsc ? (trig.loopFwdW || trig.loopPoses.length - 1) : (trig.loopRingW || trig.loopPoses.length), 1e-6)
         const lapNow = normOffsetProgress(loopLapProgress(p, 'hold', loopSegNow / lapSeg, chp.loopCarry || 0, trig.loopPoses.length, stopOsc, chp.loopDirection))
         const lapThen = normOffsetProgress(loopLapProgress(p, 'hold', chp.stoppingLoopBaseSegments / lapSeg, chp.loopCarry || 0, trig.loopPoses.length, stopOsc, chp.loopDirection))
-        stopRamp = { o: lapNow.o - lapThen.o, c: lapNow.c - lapThen.c, r: lapNow.r - lapThen.r, cr: lapThen.cr < 1 ? (lapNow.cr - lapThen.cr) / (1 - lapThen.cr) : 0 }
+        stopRamp = { o: lapNow.o - lapThen.o, c: lapNow.c - lapThen.c, r: lapNow.r - lapThen.r, cr: lapNow.cr }
       } else {
         values = chp.lastAppliedValues
       }
@@ -17489,7 +17507,7 @@ function updateClickHoldPoseForHand(hand, p, live, minLiveDist, liveDistRange, n
       const progressAtRelease = THREE.MathUtils.clamp(chp.stoppingBaseElapsedMs / speedMs, 0, 1)
       const bakedAtRelease = stopEasing ? easingProfilePAt(stopEasing, progressAtRelease) : progressAtRelease
       const addedRamp = Math.max(progress - bakedAtRelease, 0) // the (eased) forward ramp minus the part already baked at release
-      stopRamp = { o: addedRamp, c: addedRamp, r: addedRamp, w: addedRamp, cr: bakedAtRelease < 1 ? addedRamp / (1 - bakedAtRelease) : 0 }
+      stopRamp = { o: addedRamp, c: addedRamp, r: addedRamp, w: addedRamp, cr: progress } // cr (Wrist Crop) is the absolute progress, not the added part
       // `* frozenTweenFractionCap` (CORRECTED 2026-09-28) -- the forward
       // phase this continues from applies Start Distance Curve's cap
       // (`cappedT`); without it here too, a capped hand would jump from
