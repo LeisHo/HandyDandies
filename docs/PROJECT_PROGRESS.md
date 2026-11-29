@@ -18,6 +18,8 @@ work seamlessly from there.
 
 ## Currently working on
 
+**2026-11-29: Wrist Crop now shows the cursor-tracked crop until the progression value passes it (b5c95324, main.js?v=620).** The value rises from 0 or falls from 100 toward the function's Wrist Crop; at full progress the function wins whatever the cursor does. Checked by node only, not in the app.
+
 **2026-11-28: click functions have a Wrist Crop group (9651f249, main.js?v=618).** Sets the crop value with a distance curve, progression curve and loop retransition. Checked by node only, not in the app. The model item selectors (2026-11-19) and slider multi-select (2026-11-27) were committed and pushed afterwards (e23c0e56, main.js?v=619), also not checked on screen.
 
 **2026-11-19: model selectors are item selectors (Hands group, Loading Preview, Render Skeleton In Front).** Hand Models gained Rename / + Group / Sort by (name, date uploaded, date modified) and a size + triangles text on every row; the Loading Preview Model and Skeleton Model dropdowns are now item selectors of their own (the old selects are hidden backing controls). Numbers for built-ins come from data/processed/hand-models-meta.json (re-run scripts/active/build-hand-model-meta.js after adding or re-exporting a model). Small Scale Models' per-level dropdowns and Crop Geometry are still dropdowns. Checked in the Browser pane by DOM only (the local startup is too slow to see the panel), not committed. See CHANGELOG 2026-11-19.

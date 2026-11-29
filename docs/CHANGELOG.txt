@@ -18951,3 +18951,11 @@ Direct request: "in my click functions, add a subgroup, "Wrist Crop", it will be
 ## 2026-11-28 - Pushed the pending model item selectors and slider multi-select (main.js?v=619, devPanel.js?v=112, style.css?v=45; e23c0e56)
 - The 2026-11-19 and 2026-11-27 entries above had been left uncommitted in the working tree; committed and pushed on direct request, with data/processed/hand-models-meta.json and scripts/active/build-hand-model-meta.js. data/SCREENCAP/ and datalog/ were left untracked.
 - Checked before the push: node --check (main.js, devPanel.js, the meta script), tests/top-level-load-check.js, all 35 names main.js imports from devPanel.js are exported, style.css braces balance, all 34 files named in the meta JSON exist. NOT checked in a browser.
+
+## 2026-11-29 - Wrist Crop: the cursor-tracked crop shows until the progression value passes it (main.js?v=620; b5c95324)
+Direct request: "if target wrist crop is more than the cursor crop value, keep the cursor value while the progression curve sets the value less than the cursor crop value, but when it exceeds it, then you switch to the progression crop value. same goes for if the wrist crop value is lesser than the cursor tracking value". Asked where the progression value starts; answer: the opposite end (0 / 100).
+- Replaces the 2026-11-28 blend. Per hand, per frame: c = the crop underneath (cursor-tracked), v = the function's value, k = its progress after the Progression Curve. c <= v: shows max(c, v * k). c >= v: shows min(c, 1 - (1 - v) * k). Both give v at c = v, so a moving cursor never makes the crop jump. At k = 1 the crop is v whatever the cursor does.
+- The comparison is live, so it also covers the retransition and Retransition Between Loops (k falling): the cursor takes over again as the returning value passes it.
+- State is now a list of { v, k } layers (hand._cfCropBase / _cfCrop, at most 6, arbitrary): a later function applies the same rule on top of a held value; a finished layer replaces everything under it; the same value reported again only raises its progress. Tween Stop now passes the absolute progress for the crop (key cr), not the delta.
+- Checked: node --check, tests/top-level-load-check.js, and a node run of the real functions (22 cases plus a sweep of the cursor value mid-ramp, largest step 0.0001 per 0.0001 of cursor). NOT checked in the app.
+
