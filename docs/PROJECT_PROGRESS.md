@@ -18,6 +18,8 @@ work seamlessly from there.
 
 ## Currently working on
 
+**2026-11-30: every hand's crop point (crop x whichever bone it cuts) is pinned to ground 0 by a final per-frame pass; Offset, Offset To Camera, startup rise, Pose Offset and velocity displacement still move hands from there (afcb18fa, main.js?v=623).** Checked by node only, not in the app.
+
 **2026-11-30: the point where the crop cuts the arm now sits on the hand's field position (b5f88bfe, main.js?v=622).** Less crop pushes the hand further out; applies to cursor-tracked and click-function crop. Checked by node only, not in the app.
 
 **2026-11-29: Wrist Crop now shows the cursor-tracked crop until the progression value passes it (b5c95324, main.js?v=620).** The value rises from 0 or falls from 100 toward the function's Wrist Crop; at full progress the function wins whatever the cursor does. Checked by node only, not in the app.
