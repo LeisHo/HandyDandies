@@ -18967,3 +18967,11 @@ Direct request, generalizing a feature built in the shared template this same se
 - Bumped `main.js?v=` (620 -> 621) per this project's own explicit cache-busting discipline.
 - Checked: `node --check` passes. NOT checked in the app this round -- not live-verified in the template either (see that project's own disclosed limitation); confidence rests on direct source-tracing of the shared points-storage model, not a browser click-test.
 
+## 2026-11-30 - The crop point sits on the hand's field position (main.js?v=622; b5f88bfe)
+Direct request: "if I have a click function that triggers a wrist cropping value, the hand object will be placed at 0 at where the crop occurs and where that plane intersects with the bone. So the hand itself would technically move upwards if the arm gets cropped less."
+- Before: the saved Rotation at Base (0 / 180 / 180) pivoted on the arm base, which put the crop point twice the cropped length off the field position (measured at the saved scale used in the test, s = 49: 10.63 at 43%, 21.27 at 86%), so less crop moved the hand down. This applied to the cursor-tracked crop too.
+- Now: the crop point stays on the field position at every crop value, cursor-tracked or click-function. The shared Rotation at Base (live sliders) turns about the crop point; only Rotation at Base that a pose adds on top still turns about the arm base. applyHandArmLength() and armBasePivotInto() use qd = q * Rb^-1 * cloneBaseRb.
+- A posed elbow (Elbow Bend / Elbow Side Bend) moves the crop point to where the bent bone actually crosses the crop (cutPointRawInto()), one frame behind.
+- Not changed: the Loading Preview's own placement.
+- Checked: node --check, tests/top-level-load-check.js, and 106 node checks of the real functions with three 0.169.0 and the HAND_IK_3K_5mmOL bone / Clipping Block positions (block and plane mode, tracking tilt, bent elbow, added base rotation). NOT checked in the app.
+
