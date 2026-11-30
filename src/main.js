@@ -13776,7 +13776,20 @@ function attachCurveEditorExtras(row, svg, ctx) {
   const mirrorYBtn = elLocal('button', null, { type: 'button', text: 'Mirror Y' })
   mirrorXBtn.className = 'dp-action-button'
   mirrorYBtn.className = 'dp-action-button'
-  btnRow.append(mirrorXBtn, mirrorYBtn)
+  // Copy/Paste SHAPE (ported from TEMPLATE_DEV_PANEL.html 2026-11-30,
+  // direct request): points here are ALSO already stored in a universal
+  // 0-1 x 0-1 space (confirmed via curveYForRealValue()'s own comment --
+  // a curve's real Min/Max lives in a SEPARATE sibling "Range" row, read
+  // live from cfg, never embedded in the points themselves), so copying
+  // is already bounds-independent by construction, same as the template.
+  // Landing this in attachCurveEditorExtras() means all 3 curve widgets
+  // (generic, Arm Length, Wrist Splay) get it through this one shared
+  // helper, same as Mirror X/Y already do.
+  const copyShapeBtn = elLocal('button', null, { type: 'button', text: 'Copy Shape' })
+  const pasteShapeBtn = elLocal('button', null, { type: 'button', text: 'Paste Shape' })
+  copyShapeBtn.className = 'dp-action-button'
+  pasteShapeBtn.className = 'dp-action-button'
+  btnRow.append(mirrorXBtn, mirrorYBtn, copyShapeBtn, pasteShapeBtn)
   svg.insertAdjacentElement('afterend', btnRow)
 
   const readMeta = () => {
@@ -13822,6 +13835,47 @@ function attachCurveEditorExtras(row, svg, ctx) {
   }
   mirrorXBtn.addEventListener('click', () => mirror(curveMirrorX))
   mirrorYBtn.addEventListener('click', () => mirror(curveMirrorY))
+  const flashCurveBtn = (btn, msg) => { const orig = btn.textContent; btn.textContent = msg; setTimeout(() => { btn.textContent = orig }, 1400) }
+  copyShapeBtn.addEventListener('click', async () => {
+    // Plain x/y (+ optional h1/h2 handle offsets) only -- the per-point
+    // m/bg metadata fields are display/method state, not shape, and are
+    // deliberately excluded (method IS included, as its own top-level
+    // field, same choice the template made).
+    const meta = readMeta()
+    const payload = { points: ctx.getPoints().map((p) => ({ x: p.x, y: p.y, h1: p.h1, h2: p.h2 })), method: meta.m }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload))
+      flashCurveBtn(copyShapeBtn, 'Copied!')
+    } catch (err) { flashCurveBtn(copyShapeBtn, 'Copy failed') }
+  })
+  pasteShapeBtn.addEventListener('click', async () => {
+    let text
+    try { text = await navigator.clipboard.readText() }
+    catch (err) {
+      text = prompt('Paste copied curve shape JSON:', '')
+      if (!text) return
+    }
+    let incoming
+    try {
+      incoming = JSON.parse(text)
+      if (!Array.isArray(incoming.points) || incoming.points.length < 2) throw new Error('not a curve shape')
+    } catch (err) { flashCurveBtn(pasteShapeBtn, 'Invalid shape'); return }
+    const clamp01 = (v) => Math.min(1, Math.max(0, v))
+    const newPoints = incoming.points.map((p) => {
+      const np = { x: clamp01(+p.x || 0), y: clamp01(+p.y || 0) }
+      if (p.h1 && typeof p.h1.x === 'number' && typeof p.h1.y === 'number') np.h1 = { x: p.h1.x, y: p.h1.y }
+      if (p.h2 && typeof p.h2.x === 'number' && typeof p.h2.y === 'number') np.h2 = { x: p.h2.x, y: p.h2.y }
+      return np
+    })
+    const meta = readMeta()
+    if (typeof incoming.method === 'string' && CURVE_METHOD_OPTIONS.some((o) => o.value === incoming.method)) meta.m = incoming.method
+    ctx.setPoints(newPoints)
+    writeMeta(meta)
+    select.value = meta.m
+    ctx.redraw()
+    ctx.commit()
+    flashCurveBtn(pasteShapeBtn, 'Pasted!')
+  })
   sync()
   return { sync }
 }
