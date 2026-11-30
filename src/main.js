@@ -2009,7 +2009,7 @@ const _roNodeV = new THREE.Vector3()
 function roPointInto(hand, p, out) {
   const bone = p === 'position' ? null : renderOrderBone(hand, p)
   if (bone) { const e = bone.matrixWorld.elements; return out.set(e[12], e[13], e[14]) }
-  return out.copy(hand.wrapper.position)
+  return out.copy(hand.wrapper.position).setZ(handFieldZ(hand))
 }
 const roKeyArrs = {}
 // ---- Hand model intersection (2026-10-17, direct request: "if the 3d models are intersecting physically" / "does not intersect") ----
@@ -2621,7 +2621,7 @@ const _swingRef = new THREE.Vector3(0, 0, -1)
 function handTrackingPointInto(hand, out) {
   const mode = cfg.trackingPoint
   hand._trkPivot = null
-  if (mode === 'hand') return out.copy(hand.wrapper.position)
+  if (mode === 'hand') return out.copy(hand.wrapper.position).setZ(handFieldZ(hand))
   // "make sure the tracking point follows the real visible hand model" (2026-10-11): the point is read from the REAL rig bone (the same ones the Render Order modes use, last render's world position), so it follows
   // everything that moves the visible hand - click-function Offset, Offset To Camera, Rotation, the pose's wrist bend / splay, Pose Scale, arm length. Only the CURSOR-TRACKING rotation is taken back out (it is
   // rotated about the pivot X = the cut point without tracking, see applyHandArmLength(), by the inverse of the wrapper rotation wq, whose click-function part hand._cfRot is then put back), so the point still
@@ -2693,7 +2693,7 @@ function updateTrackingPoints(postIncrement) {
     const h = hands[i]
     if (!h._trk) { h._trk = new THREE.Vector3(); h._trkRest = new THREE.Vector3() }
     handTrackingPointInto(h, h._trk)
-    if (h.basePosition) h._trkRest.copy(h._trk).add(h.basePosition).sub(h.wrapper.position); else h._trkRest.copy(h._trk) // rest = before any click-function offset / rotation
+    if (h.basePosition) { h._trkRest.copy(h._trk).add(h.basePosition).sub(h.wrapper.position); h._trkRest.z -= h.wrapper.userData.cropShiftZ || 0 } else h._trkRest.copy(h._trk) // rest = before any click-function offset / rotation
     clickRotatePointInto(h, h._trk) // the tracking point follows a click function's Rotation (about the same cut-point pivot as the arm / palm rotation)
     h._trkXY = cursorDistXY(h._trk)
   }
@@ -15015,6 +15015,7 @@ const _poseLocalOffsetVec = new THREE.Vector3(), _poseLocalAxesQ = new THREE.Qua
 // right / up / toward-camera. 0 = every other caller, unchanged (camera-relative world offset in HANDY DANDIES' own units).
 function applyPoseOffsetToPosition(positionTarget, basePosition, cam, values, handoUnit = 0) {
   positionTarget.position.copy(basePosition)
+  if (positionTarget.userData) positionTarget.userData.cropShiftZ = 0 // a fresh position from the grid carries no crop placement (see pinCropToGround())
   const ox = values.poseOffsetX || 0, oy = values.poseOffsetY || 0, oz = values.poseOffsetZ || 0
   if ((ox || oy || oz) && handoUnit > 0) {
     _poseLocalOffsetVec.set(ox, oy, oz).applyQuaternion(alignQuat).multiplyScalar(handoUnit)
@@ -15827,7 +15828,9 @@ function rotateHandAboutWorldPoint(hand, q, c) {
   const wq = hand.wrapper.quaternion
   _wrQi.copy(wq).invert()
   _wrQ.copy(_wrQi).multiply(q).multiply(wq) // the same rotation in the wrapper's own frame
+  const z0 = hand.wrapper.position.z
   hand.wrapper.position.sub(c).applyQuaternion(q).add(c)
+  noteCropShiftZ(hand, z0)
   wq.multiply(_wrQ)
 }
 // Applies a baked world rigid motion p' = Q p + T (the accumulated Rotation Around Cursor).
@@ -15835,7 +15838,9 @@ function applyWorldRigid(hand, Q, T) {
   const wq = hand.wrapper.quaternion
   _wrQi.copy(wq).invert()
   _wrQ.copy(_wrQi).multiply(Q).multiply(wq)
+  const z0 = hand.wrapper.position.z
   hand.wrapper.position.applyQuaternion(Q).add(T)
+  noteCropShiftZ(hand, z0)
   wq.multiply(_wrQ)
 }
 // The crop point in the WRAPPER's frame: the first arm bone (rForearmBend -> rForearmTwist, as last drawn, so it follows an arm / elbow / shoulder pose) crossing the top face of the crop block. The block is fixed in the model's frame while
@@ -15864,7 +15869,9 @@ function rotateHandAboutCropPoint(hand, q) {
   _baseRotQ.copy(cq).multiply(q).multiply(_baseRotInv.copy(cq).invert()) // q in the wrapper's own frame
   cropPointInWrapperFrame(hand, _cropP)
   _baseRotT.copy(_cropP).sub(_baseRotV.copy(_cropP).applyQuaternion(_baseRotQ)) // P - q'P
+  const z0 = hand.wrapper.position.z
   hand.wrapper.position.add(_baseRotT.applyQuaternion(hand.wrapper.quaternion))
+  noteCropShiftZ(hand, z0)
   mulWrapperRot(hand, _baseRotQ)
 }
 const _baseRotQ = new THREE.Quaternion(), _baseRotInv = new THREE.Quaternion(), _baseRotB = new THREE.Vector3(), _baseRotT = new THREE.Vector3(), _baseRotV = new THREE.Vector3()
@@ -15875,7 +15882,9 @@ function rotateHandAboutArmBase(hand, q) {
   _baseRotQ.copy(cq).multiply(q).multiply(_baseRotInv.copy(cq).invert()) // q in the wrapper's own frame
   _baseRotB.copy(forearmPosRaw).multiplyScalar(hand.clone.scale.x).applyQuaternion(cq).add(hand.clone.position) // arm base in the wrapper's frame
   _baseRotT.copy(_baseRotB).sub(_baseRotV.copy(_baseRotB).applyQuaternion(_baseRotQ)) // B - q'B
+  const z0 = hand.wrapper.position.z
   hand.wrapper.position.add(_baseRotT.applyQuaternion(hand.wrapper.quaternion))
+  noteCropShiftZ(hand, z0)
   hand.wrapper.quaternion.multiply(_baseRotQ)
 }
 // Retransition Between Loops (2026-10-14, direct request). With a group's checkbox on, what a lap adds is undone again, so looping never accumulates:
@@ -21657,7 +21666,7 @@ function updateSmallScaleModels() {
   for (let i = 0; i < hands.length; i++) {
     const h = hands[i]
     if (!h.wrapper || !h.skinnedMesh) continue
-    const z = h.wrapper.position.z
+    const z = handFieldZ(h)
     const cur = h._lodIdx === undefined ? -1 : h._lodIdx
     let pick = -1
     for (let k = 0; k < smallScaleLevels.length; k++) {
@@ -23922,7 +23931,8 @@ function retransitionScalerMul(hand, p) {
   if (!cfg[`${p}RetransitionScalerEnabled`] || !hand.basePosition) return 1
   const dr = sphereParse(cfg[`${p}RetransitionScalerDistRange`], { min: 0, max: 50 }), mr = sphereParse(cfg[`${p}RetransitionScalerMulRange`], { min: 0.5, max: 2 })
   const pts = sphereParse(cfg[`${p}RetransitionScalerCurve`], [{ x: 0, y: 0 }, { x: 1, y: 1 }])
-  const x = (hand.wrapper.position.distanceTo(hand.basePosition) - dr.min) / Math.max(dr.max - dr.min, 1e-6)
+  const p0 = hand.wrapper.position, away = Math.hypot(p0.x - hand.basePosition.x, p0.y - hand.basePosition.y, handFieldZ(hand) - hand.basePosition.z)
+  const x = (away - dr.min) / Math.max(dr.max - dr.min, 1e-6)
   return Math.max(mr.min + (mr.max - mr.min) * evaluateArmLengthCurve(pts, x), 0.05)
 }
 function onFieldBoundsChanged() {
@@ -23936,6 +23946,66 @@ function fbAxisInto(o, xn, out, off) {
   if (lo > hi) { const t = lo; lo = hi; hi = t }
   out[off] = lo; out[off + 1] = hi
 }
+// ---- The crop point on ground 0 (2026-11-30, direct request: "every hand ... will always be placed such that the crop intersection between the crop plane and whatever bone it intersects will be at ground plane 0") ----
+// A final pass over every hand, after all posing and moving: where the crop really cuts the posed bones is put on the hand's HEIGHT = its field Z plus the deliberate height moves only (click-function Offset / Offset To Camera,
+// startup rise, Pose Offset, Responsive Velocity displacement, Hand Position limits). Crop value, bent joints, rotations about any pivot, cursor-tracking tilt and Pose Scale never lift or sink it (direct answer 2026-11-30).
+// wrapper.userData.cropShiftZ = the part of wrapper.position.z that is NOT height (this pass + the rotation pivots' translations); it is 0 right after the position is reset from the grid. Subtracting it makes the pass idempotent.
+const _pinP = new THREE.Vector3(), _pinN = new THREE.Vector3(), _pinS = new THREE.Vector3(), _pinPrev = new THREE.Vector3(), _pinHigh = new THREE.Vector3(), _pinHit = new THREE.Vector3(), _pinQ = new THREE.Quaternion()
+function handFieldZ(hand) { return hand.wrapper.position.z - (hand.wrapper.userData.cropShiftZ || 0) } // the hand's Z without the crop placement: its height above ground
+function noteCropShiftZ(hand, zBefore) { hand.wrapper.userData.cropShiftZ = (hand.wrapper.userData.cropShiftZ || 0) + hand.wrapper.position.z - zBefore }
+function cropChainOf(hand) { // the nodes from just under the clone down to the last middle-finger joint, and where rForearmBend / rHand sit in that list
+  const sk = hand.skinnedMesh.skeleton
+  if (hand._cropChainSk === sk) return hand._cropChain
+  hand._cropChainSk = sk
+  const path = []
+  let o = skeletonBone(sk, 'rMid3') || skeletonBone(sk, 'rHand')
+  while (o && o !== hand.clone) { path.unshift(o); o = o.parent }
+  const first = path.indexOf(skeletonBone(sk, 'rForearmBend'))
+  hand._cropChain = o && first >= 0 ? { path, first, wrist: path.indexOf(skeletonBone(sk, 'rHand')) } : null
+  return hand._cropChain
+}
+// Where the crop cuts the posed bones, in the clone's own frame (null if the rig has no such chain). Block mode: h = the height of the block's top; the first bone crossing it, going from the arm base to the middle finger
+// (if the bent chain never reaches h: its highest joint). Plane mode (h = null): the plane rides on the forearm, frac of the way from the arm base to the wrist.
+function cropBonePointInto(hand, h, frac, out) {
+  const c = cropChainOf(hand)
+  if (!c) return null
+  _pinP.set(0, 0, 0); _pinQ.identity(); _pinS.set(1, 1, 1)
+  for (let i = 0; i < c.path.length; i++) {
+    const n = c.path[i]
+    _pinP.add(_pinN.copy(n.position).multiply(_pinS).applyQuaternion(_pinQ))
+    _pinQ.multiply(n.quaternion); _pinS.multiply(n.scale)
+    if (i < c.first) continue
+    if (h === null) {
+      if (i === c.first) _pinPrev.copy(_pinP)
+      if (i === c.wrist) return out.copy(_pinPrev).lerp(_pinP, frac)
+      continue
+    }
+    if (i === c.first) {
+      if (_pinP.y >= h) return out.copy(_pinP)
+      _pinHigh.copy(_pinP)
+    } else {
+      if (_pinP.y >= h) return out.copy(_pinPrev).lerp(_pinP, (h - _pinPrev.y) / (_pinP.y - _pinPrev.y))
+      if (_pinP.y > _pinHigh.y) _pinHigh.copy(_pinP)
+    }
+    _pinPrev.copy(_pinP)
+  }
+  return h === null ? null : out.copy(_pinHigh)
+}
+function pinHandCropToGround(hand) {
+  if (!hand.skinnedMesh || !hand.clone || hand.currentArmLengthT === undefined) return // not placed yet
+  const rig = clipRigOf(hand)
+  const h = rig ? Math.max(rig.block.position.y + rig.block.scale.y * rig.maxY, 0) : null // the block's top as it is now (parked = below 0 = nothing cropped)
+  if (!cropBonePointInto(hand, h, THREE.MathUtils.clamp(hand.currentArmLengthT, 0, 1), _pinHit)) return
+  _pinHit.multiply(hand.clone.scale).applyQuaternion(hand.clone.quaternion).add(hand.clone.position).applyQuaternion(hand.wrapper.quaternion)
+  let lift = _pinHit.z // how far the crop point sits above the wrapper's origin
+  const d = hand._rvDisp
+  if (rvHasState && d && d.lengthSq() >= 1e-10) lift -= d.z // velocity displacement is a deliberate move
+  if (!Number.isFinite(lift)) return
+  const height = handFieldZ(hand)
+  hand.wrapper.position.z = height - lift
+  hand.wrapper.userData.cropShiftZ = -lift
+}
+function pinCropToGround() { for (let i = 0; i < hands.length; i++) pinHandCropToGround(hands[i]) }
 function applyFieldBounds() {
   if (!fieldBounds) return
   const b = fieldBounds
@@ -23971,10 +24041,10 @@ function applyFieldBounds() {
     if (fbCacheXn[i] !== xn) { fbCacheXn[i] = xn; fbAxisInto(b.x, xn, fbCacheVals, o6); fbAxisInto(b.y, xn, fbCacheVals, o6 + 2); fbAxisInto(b.z, xn, fbCacheVals, o6 + 4) }
     const cx = Math.min(Math.max(p.x, fbCacheVals[o6]), fbCacheVals[o6 + 1])
     const cy = Math.min(Math.max(p.y, fbCacheVals[o6 + 2]), fbCacheVals[o6 + 3])
-    const cz = Math.min(Math.max(p.z, fbCacheVals[o6 + 4]), fbCacheVals[o6 + 5])
-    const ex = p.x - cx, ey = p.y - cy, ez = p.z - cz
+    const hz = handFieldZ(hand), cz = Math.min(Math.max(hz, fbCacheVals[o6 + 4]), fbCacheVals[o6 + 5]) // the Z limits apply to the height, not to the crop placement (pinCropToGround())
+    const ex = p.x - cx, ey = p.y - cy, ez = hz - cz
     if (ex !== 0 || ey !== 0 || ez !== 0) {
-      p.set(cx, cy, cz)
+      p.set(cx, cy, p.z - ez)
       // The hand is at its limit: its INTERNAL offset must stop there too (2026-10-11, direct report). The excess is taken back out of the hand's accumulated
       // offset (camera right/up/forward, the basis it is stored in), so the stored value equals the shown value; otherwise it keeps growing behind the limit
       // and has to unwind before the hand visibly moves again. Only when this frame's position really included that accumulator (applyOffsetRotationToHand).
@@ -24038,6 +24108,7 @@ function relayoutField() {
       if (!hand.basePosition) hand.basePosition = new THREE.Vector3()
       hand.basePosition.set(c * colSpacing - w / 2 + rowOffsetX + (cfg.fieldOffsetX || 0), r * rowSpacing - h / 2 + (cfg.fieldOffsetY || 0), cfg.fieldOffsetZ || 0) // Field Offset X/Y/Z shift the whole field (2026-10-11)
       hand.wrapper.position.copy(hand.basePosition)
+      hand.wrapper.userData.cropShiftZ = 0
       hand.clone.scale.setScalar(scaleFactor)
     }
   }
@@ -24855,7 +24926,7 @@ function resetAllHands() {
     hand.currentBaseQuat.copy(cloneBaseQuat)
     if (!hand.currentBaseRb) hand.currentBaseRb = new THREE.Quaternion()
     hand.currentBaseRb.copy(cloneBaseRb)
-    if (hand.basePosition) hand.wrapper.position.copy(hand.basePosition)
+    if (hand.basePosition) { hand.wrapper.position.copy(hand.basePosition); hand.wrapper.userData.cropShiftZ = 0 }
     hand.clone.scale.setScalar(computeBaseScale() * (cfg.poseScale ?? 1)) // Reset also restores the scale a trigger left behind; the idle repose below re-applies the Default pose's offset
     // The wrapper starts every hand at identity (its orientation only ever comes from cursor tracking); the model's own orientation lives on hand.clone (currentBaseQuat). Reset used to copy
     // currentBaseQuat onto the WRAPPER too, so with cursor tracking off nothing ever put it back and the hand turned by the whole base rotation a second time (2026-10-11, measured 89 deg).
@@ -24867,7 +24938,7 @@ function resetAllHands() {
   })
   // Global Pause stops updateRenderOrder() (which does the idle repose),
   // so run one pass by hand in that case; unpaused, the next frame does it.
-  if (isPaused) updateRenderOrder()
+  if (isPaused) { updateRenderOrder(); pinCropToGround() }
   sceneNeedsRedraw = true
 }
 function setupPauseButton() {
@@ -25808,6 +25879,7 @@ function animate(dt, now) {
         loadingWarmMode = true
         try { updateRenderOrder() } finally { loadingWarmMode = false }
       }
+      pinCropToGround() // last: every pose, offset, rotation and limit of this frame is in
       checkStartupFloorHide()
       __frameProfiler.updateRenderOrderMs += performance.now() - __uroStart
       if (rlog.secOn) rlsAdd('update render order (total, incl. field bounds)', performance.now() - __uroStart)
