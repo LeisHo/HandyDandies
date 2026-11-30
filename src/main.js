@@ -2800,15 +2800,36 @@ function updateRenderOrderPointMarkers() {
 }
 const _swingDir = new THREE.Vector3(), _swingPivot = new THREE.Vector3(), _swingTarget = new THREE.Vector3(), _swingScrR = new THREE.Vector3(), _swingScrU = new THREE.Vector3()
 const _trkQ0 = new THREE.Quaternion(), _trkRbInv = new THREE.Quaternion(), _trkCut = new THREE.Vector3()
-// World position of the hand's arm base with no tracking rotation: wrapper.position + s * q0 * (forearmBase - cutPoint), q0 = currentBaseQuat * Rb^-1 (same maths as applyHandArmLength()).
+// Where the crop cuts the first arm bone at crop value t, in the model's raw frame. Straight arm: up the rest forearm (block mode: at the block's top face). A posed elbow (Elbow Bend / Elbow Side Bend) tilts the bone about its
+// base, so the intersection moves sideways with it (2026-11-30, direct request: the crop point is "where that plane intersects with the bone"). Read from the bone's last applied rotation: one frame behind, like currentBaseQuat.
+const _elbowDir = new THREE.Vector3(), _elbowParentQ = new THREE.Quaternion(), _elbowQ = new THREE.Quaternion(), _elbowTmpQ = new THREE.Quaternion()
+function cutPointRawInto(hand, t, cropRig, out) {
+  const k = THREE.MathUtils.clamp(t, 0, 1)
+  if (cropRig) out.set(forearmPosRaw.x, k * cropRig.topY0, forearmPosRaw.z) // the box's top face is the cut
+  else out.copy(forearmPosRaw).lerp(wristPosRaw, k)
+  const sk = hand.skinnedMesh && hand.skinnedMesh.skeleton
+  if (!sk || k === 0) return out
+  const bone = skeletonBone(sk, 'rForearmBend')
+  const rest = bone && restMapOf(sk).rForearmBend
+  if (!rest || Math.abs(bone.quaternion.dot(rest)) > 1 - 1e-10) return out // elbow not posed
+  _elbowParentQ.identity()
+  for (let o = bone.parent; o && o !== hand.clone; o = o.parent) _elbowParentQ.premultiply(o.quaternion)
+  _elbowQ.copy(_elbowParentQ).multiply(bone.quaternion).multiply(_elbowTmpQ.copy(rest).invert()).multiply(_elbowTmpQ.copy(_elbowParentQ).invert()) // the elbow's turn, in the model's raw frame
+  if (!cropRig) return out.sub(forearmPosRaw).applyQuaternion(_elbowQ).add(forearmPosRaw) // the plane rides on the bone
+  _elbowDir.subVectors(wristPosRaw, forearmPosRaw).normalize().applyQuaternion(_elbowQ)
+  if (!(_elbowDir.y > 0.2)) return out // the bone runs nearly along the block's face: no usable intersection
+  const along = (out.y - forearmPosRaw.y) / _elbowDir.y
+  return out.copy(forearmPosRaw).addScaledVector(_elbowDir, along)
+}
+// World position of the hand's arm base with no tracking rotation: wrapper.position + s * qd * (forearmBase - cutPoint), qd = currentBaseQuat * Rb^-1 * Rd (same maths as applyHandArmLength()).
 function armBasePivotInto(hand, out) {
   const t = THREE.MathUtils.clamp(hand.currentArmLengthT ?? 0, 0, 1)
-  const cropRig = clipRigOf(hand)
-  if (cropRig) _trkCut.set(0, forearmPosRaw.y - t * cropRig.topY0, 0)
-  else _trkCut.copy(wristPosRaw).sub(forearmPosRaw).multiplyScalar(-t)
+  cutPointRawInto(hand, t, clipRigOf(hand), _trkCut)
+  _trkCut.subVectors(forearmPosRaw, _trkCut) // d = forearm base - cut
   const rb = hand.currentBaseRb
   if (rb && (rb.x !== 0 || rb.y !== 0 || rb.z !== 0)) _trkQ0.copy(hand.currentBaseQuat).multiply(_trkRbInv.copy(rb).invert())
   else _trkQ0.copy(hand.currentBaseQuat)
+  _trkQ0.multiply(cloneBaseRb)
   return out.copy(_trkCut).applyQuaternion(_trkQ0).multiplyScalar(computeBaseScale()).add(hand.wrapper.position)
 }
 
@@ -23499,26 +23520,24 @@ function applyHandArmLength(hand, hideT) {
   const scaleFactor = computeBaseScale()
   const baseQuat = hand.currentBaseQuat
   const cropRig = clipRigOf(hand)
-  if (cropRig) {
-    setClipRigT(cropRig, hideT)
-    _cutPointRaw.set(forearmPosRaw.x, THREE.MathUtils.clamp(hideT, 0, 1) * cropRig.topY0, forearmPosRaw.z) // the box's top face is the cut
-  } else {
-    _cutPointRaw.copy(forearmPosRaw).lerp(wristPosRaw, hideT)
-  }
+  if (cropRig) setClipRigT(cropRig, hideT)
+  cutPointRawInto(hand, hideT, cropRig, _cutPointRaw)
   hand.clone.quaternion.copy(baseQuat)
-  // Whole-Hand Rotation turns the model about the cut point on the field position (unchanged). ONLY Whole-Hand Rotation at Base pivots on the arm base
-  // (direct request 2026-10-11: "only base rotation rotates around the base point"): the arm-base point (forearmPosRaw) stays where it would be without the
-  // base rotation and the model swings about it. p = s * ( q0 * (base - cut) - q * base ), q0 = q * Rb^-1 = alignQuat * Whole-Hand Rotation; with Rb =
-  // identity this is -s * q * cut (the cut point stays on the field position).
+  // THE CUT POINT SITS ON THE FIELD POSITION (2026-11-30, direct request: "the hand object will be placed at 0 at where the crop occurs and where that plane intersects with the bone"), whatever the crop value and
+  // whoever set it (cursor tracking or a click function), so less crop pushes the hand further out. Rd = the shared Rotation at Base (the live sliders, cloneBaseRb): it is part of the default placement and turns about
+  // the cut point. Only Rotation at Base that a pose adds ON TOP of it pivots on the arm base (2026-10-11: "only base rotation rotates around the base point"): the arm base stays where the default places it and the
+  // model swings about it. p = s * ( qd * (base - cut) - q * base ), qd = q * Rb^-1 * Rd; with Rb = Rd this is -s * q * cut.
   const rb = hand.currentBaseRb
   const wq = hand.wrapper.quaternion
   const tracked = wq.x !== 0 || wq.y !== 0 || wq.z !== 0
   // Cursor tracking rotates the WRAPPER (about its own origin). Its pivot is the CUT POINT (the intersection of the first arm bone and the cropping plane, 2026-10-11: "the rotation origin should be the intersection
-  // between the 1st arm bone and the cropping plane"), so that point must stay where it is with no tracking: wrapper-frame offset of the cut point without tracking C0 = s (q0 - q) (base - cut) (zero unless there is a Rotation
-  // at Base), and the clone is shifted by L = Rt^-1 C0 - s q cut (Rt = the wrapper's tracking rotation). With Rt = identity this reduces to the formulas above; with no Rotation at Base it is just -s q cut (the wrapper origin IS the cut point).
-  if (tracked || (rb && (rb.x !== 0 || rb.y !== 0 || rb.z !== 0))) {
+  // between the 1st arm bone and the cropping plane"), so that point must stay where it is with no tracking: wrapper-frame offset of the cut point without tracking C0 = s (qd - q) (base - cut) (zero unless a pose adds Rotation
+  // at Base), and the clone is shifted by L = Rt^-1 C0 - s q cut (Rt = the wrapper's tracking rotation). With Rt = identity this reduces to the formulas above; with no added Rotation at Base it is just -s q cut (the wrapper origin IS the cut point).
+  const rd = cloneBaseRb
+  if (tracked || (rb && (rb.x !== 0 || rb.y !== 0 || rb.z !== 0)) || rd.x !== 0 || rd.y !== 0 || rd.z !== 0) {
     if (rb && (rb.x !== 0 || rb.y !== 0 || rb.z !== 0)) _baseQ0.copy(baseQuat).multiply(_baseRbInv.copy(rb).invert())
     else _baseQ0.copy(baseQuat)
+    _baseQ0.multiply(rd)
     _brPosA.copy(forearmPosRaw).sub(_cutPointRaw)
     _brPosB.copy(_brPosA).applyQuaternion(baseQuat)
     _brPosA.applyQuaternion(_baseQ0).sub(_brPosB) // C0 / s
