@@ -327,8 +327,11 @@ function savedStatesKey() { return `${storageKeyPrefix}.devSavedStates` }
 // driven desktop now stays 'desktop' regardless of window height; a real
 // phone/tablet (touch-capable, under the breakpoint) still gets Mobile vs.
 // Landscape exactly as before.
+// 2026-12-05: only the PRIMARY pointer decides. navigator.maxTouchPoints is also > 0 on a mouse-driven PC with a touchscreen (this user's reports 2), so a desktop window under 768 px tall was classified
+// Landscape and got the Landscape field (3 columns). maxTouchPoints is only the fallback for a browser without matchMedia.
 function isTouchCapableDevice() {
-  return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0
+  if (window.matchMedia) return window.matchMedia('(pointer: coarse)').matches
+  return navigator.maxTouchPoints > 0
 }
 // The value the last settings restore held for `key` (this device first, then Desktop), or undefined. A host that builds controls AFTER the restore (main.js: custom click function groups) uses it to build them in the right shape.
 export function peekRestoredValue(key) {
@@ -2977,7 +2980,7 @@ function buildDevPanel(groupsEl) {
   // miss by analogy. Fixed by only creating the empty container here;
   // initDevPanel() itself calls refreshHotkeysListSubgroup() once, after
   // its own Set Hotkey state exists, to actually populate it.
-  if (!(('ontouchstart' in window) || navigator.maxTouchPoints > 0)) {
+  if (!isTouchCapableDevice()) {
     const seqRow = groupsEl.querySelector('.dp-row[data-key="dp_hotkeySequenceWindowMs"]')
     if (seqRow && !document.getElementById('dpHotkeysListContainer')) {
       const listContainer = el('div', null, { id: 'dpHotkeysListContainer' })
@@ -5496,7 +5499,7 @@ export function initDevPanel(groups, opts = {}) {
   // of a DOM id, inline setup instead of named setupX() functions called
   // from initDevPanelEngine()).
   // ------------------------------------------------------------------
-  const devHotkeyIsTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0
+  const devHotkeyIsTouchDevice = isTouchCapableDevice()
   let devHotkeys = {} // { [keySequence]: { key: ctrl.key, type: 'checkbox'|'button'|'slider' } }
   let devSetHotkeyArmed = false
   // Populates the (currently empty) #dpHotkeysListContainer built by
