@@ -18,6 +18,8 @@ work seamlessly from there.
 
 ## Currently working on
 
+**2026-12-05: fixed the desktop showing 3-6 columns: this touchscreen PC was classified Landscape whenever the window was under 768 px tall (b724d2d0).** Checked by node only, not in a browser.
+
 **2026-11-30: every hand's crop point (crop x whichever bone it cuts) is pinned to ground 0 by a final per-frame pass; Offset, Offset To Camera, startup rise, Pose Offset and velocity displacement still move hands from there (afcb18fa, main.js?v=623).** Checked by node only, not in the app.
 
 **2026-11-30: the point where the crop cuts the arm now sits on the hand's field position (b5f88bfe, main.js?v=622).** Less crop pushes the hand further out; applies to cursor-tracked and click-function crop. Checked by node only, not in the app.

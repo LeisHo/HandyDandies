@@ -18982,3 +18982,9 @@ Direct request: "regardless of what modifiers and click function triggers, etc.,
 - wrapper.userData.cropShiftZ holds the non-height part of wrapper.position.z (this pass + rotation pivot translations). handFieldZ() is what Hand Position Z limits, the Retransition Distance Scaler, Small Scale Models, the "position" render-order point, the Hand Position tracking point and the rest point now read.
 - Checked: node --check, tests/top-level-load-check.js, 2703 node checks of the real functions on the HAND_IK_3K_5mmOL node hierarchy (bent elbow / wrist, tilt, all four rotation functions, Pose Scale, height offset, velocity displacement, repeated application) and the 106 placement checks. NOT checked in the app.
 
+## 2026-12-05 - A touchscreen PC counts as Desktop again (main.js?v=624, devPanel.js?v=113; b724d2d0)
+Report: "check why on desktop, i only see like 3-6 columns of hands even though its set to more".
+- Cause: realDeviceClass() treated navigator.maxTouchPoints > 0 as a touch device. Windows on this PC reports an integrated touch digitizer with 2 touch points, and its primary screen is 1536x864, so a browser window there is under 768 px tall and was classified Landscape. The saved Landscape field is 15 rows x 3 columns with Alternate Row Offset -5.5 (reads as 3-6 columns); Desktop is 33 x 33.
+- Fix: only the primary pointer decides (matchMedia '(pointer: coarse)'); maxTouchPoints is the fallback only without matchMedia. The dev-panel hotkey code uses the same check, so hotkeys are no longer switched off on a touchscreen PC.
+- Checked: 7 node cases against the real functions, node --check, tests/top-level-load-check.js. NOT checked in a browser, so what this PC's browser reports for (pointer: coarse) was not measured.
+
