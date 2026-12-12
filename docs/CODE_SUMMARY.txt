@@ -197,8 +197,7 @@ Inside `main.js`, in roughly this order:
     order is always purely a function of its OWN live distance (blended or
     not), which is what makes this version structurally immune to both
     failure modes below.
-    **This is the 3rd design for this feature -- the first 2 are kept in
-    the function's own comment as a measured cautionary tale.** v1 froze a
+    **This is the 3rd design for this feature -- the first 2 are kept here as a measured cautionary tale.** v1 froze a
     hand's ENTIRE order the instant it overlapped ANYTHING, not resuming
     until every overlap cleared -- in a dense/zoomed-in view where most
     hands are always touching some neighbor, no hand ever got a single
@@ -360,6 +359,21 @@ slerp toward `wrapper.quaternion` -> render. The model's own bind-pose
 alignment (`alignQuat`), per-hand grid position/scale, and camera/lighting
 framing are all set once (at load / on their own specific control's
 change) and never revisited by an unrelated control's change.
+
+- Temporary pose thumb-mismatch diagnostic: diagnosePoseThumbMismatch() exists because repeated
+  user reports of a thumb mismatch could not be reproduced with approximated data (every synthetic
+  pose gave exactly 0.0 degrees). It runs the Default path and the transition path
+  (applyPoseValuesToHand) on the selected Saved Pose's real values; 0 degrees there means the
+  cause is outside the posing code. Temporary, remove once resolved.
+- Click function default start curves: makeClickHoldPoseGroup()'s default Start / Retransition
+  Start Time curves are linear, so the hand nearest the cursor starts first (Min delay) and the
+  farthest last (Max), a ripple outward; this is the opposite direction from Arm Length's default
+  and was a chosen default, not specified by the user.
+- Custom click function family and kind at creation (2026-09-20): A custom click function's family
+  (desktop or mobile) is read from the dev-panel tab active when '+ Add Click Function' is clicked
+  and then never changes. Its kind always starts as 'pose', matching the default Type 'Click'; the
+  new-function template is a snapshot of Custom Click Function 3's saved desktop values, without
+  ClickCount.
 
 --------------------------------------------------------------------------------
 UNTOUCHABLE SYSTEMS
@@ -1566,8 +1580,7 @@ GOTCHAS
   but not root-caused.** Found while fixing the Target Pose dropdowns'
   own stale-on-load bug (they need an explicit one-time
   `refreshSelectOptions()` call after page load, since devPanel.js's
-  `select` controls only rebuild their `<option>` list on that explicit
-  call -- see that same fix's own comment at the call site in `main.js`).
+  `select` controls only rebuild their `<option>` list on that explicit call).
   Repeated single-key isolation testing in a fresh browser tab (ruling
   out a degraded/crashed tab as the cause -- see the next GOTCHAS entry)
   showed: `refreshSelectOptions('chpTargetPose')` alone always succeeds;
@@ -2104,3 +2117,34 @@ GOTCHAS
   truth, and re-imposing a stale priority on top of it would silently
   undo their drag on the next unrelated re-render. Kept in sync on group
   rename/remove, same pattern `pendingGroups` already used.
+
+- List-picker rows must not be rebuilt on a selection click (2026-09-11): On mobile, tapping a
+  name then Use applied a different (adjacent) saved item because every row click re-rendered the
+  whole list (innerHTML=''), and iOS Safari's first touch on a freshly created element often
+  registers only as hover/focus. A plain selection change therefore only toggles the highlight
+  class on existing rows.
+- Changing a custom click function Type between pose and hold kinds (2026-09-20): Switching a
+  custom click function's Type across kinds rebuilds its group under the other control battery.
+  Settings sharing a cfg key (Enabled, StartCurve, SpeedCurve, TweenStartCurve, RetransitionCurve)
+  survive the swap; hold-only settings (LoopMode, OnReleaseMode, TriggerAllHands, TweenStop*)
+  re-default if the function is later switched back to hold, a deliberate simplification.
+- Saved panel geometry is clamped (2026-09-21): applyPanelGeometry() clamps saved geometry: it is
+  keyed per device class, and a long-stale entry (e.g. a 'desktop' one not exercised while real
+  desktops were classed as landscape) applied unchecked put the panel off screen or degenerate,
+  with no console error, which read as 'the dev panel is not showing'.
+- applyStoredValues skipKeys (live camera sliders) (2026-10-06): Undo/Redo skip the live camera
+  sliders (skipKeys, see hostUndoLiveKeys) because re-running a camera slider's onChange with its
+  own current value is not free: applyCameraControl() re-applies position and zoom sequentially
+  and moved the camera.
+- Toon gradient shader chunk patch (2026-10-12): main.js patches
+  THREE.ShaderChunk.gradientmap_pars_fragment to read RGB instead of the red channel only, so
+  makeGradientTexture() can tint each toon step; identical for grey ramps, and silently inert if
+  three.js changes that chunk's text.
+- Crop block top uses the bounding box (2026-10-23): The bounding-box top of the crop block
+  (rig.topY0) places the arm-length compensation and the tracking cut point. For the Concave and
+  Convex blocks that is the top of their box, not of their curved face.
+- Saved settings Import validates before applying (2026-10-30): Import exists so settings exported
+  from an online build can be loaded into an offline one with no shared store. It rejects a file
+  that is not a settings export, and otherwise applies it and reports unrecognized or missing
+  settings, because applyStoredValues() silently ignores unknown keys. The state shape differs
+  from the template (per-device `values`, not a flat `controls` map).

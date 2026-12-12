@@ -1,15 +1,9 @@
-// Writes data/processed/hand-models-meta.json: for every built-in .glb listed in HAND_MODEL_BUILTINS (src/main.js) its
-// file size, triangle count and two dates, keyed by the exact `url` string main.js uses. The Hand Models, Loading Preview Model and Skeleton Model
-// selectors (list-pickers) show size / triangles and sorts by the dates from this file.
-//
-//   node scripts/active/build-hand-model-meta.js
-//
-// Re-run it (and commit the JSON) after adding or re-exporting a model; a model missing from the file shows "-".
-//   bytes     file size on disk
-//   tris      triangles of the skinned meshes (sum of index count / 3 from the glTF JSON chunk; Draco files keep the real counts in their accessors), without the baked OUTLINE shell primitives and
-//             without helper meshes such as a clipping block. A model that carries several versions of a mesh (HAND_STUBBINS*: sub-hands, "First Joint" copies) counts all of them.
-//   modified  file modification time (fs mtime)
-//   uploaded  first commit that added the file (git), else the file's creation time
+// Writes data/processed/hand-models-meta.json (size, triangles, dates per HAND_MODEL_BUILTINS url in
+// src/main.js) for the model selectors. Run: node scripts/active/build-hand-model-meta.js, then commit
+// the JSON, after adding or re-exporting a model (a model missing from it shows "-").
+// tris: skinned meshes only, without OUTLINE shell primitives or helper meshes; multi-version models
+// count them all.
+// modified: file mtime. uploaded: first git commit adding the file, else creation time.
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')
@@ -34,8 +28,9 @@ function glbJson(file) {
   } finally { fs.closeSync(fd) }
 }
 function triangles(j) {
-  // Only skinned meshes count (a clipping block / helper mesh is not the model), and a primitive whose material is called OUTLINE is skipped (the baked outline shell repeats the hand's triangles). A file with no
-  // skinned mesh at all counts every mesh.
+  // Only skinned meshes count (a clipping block or helper mesh is not the model), and primitives whose
+  // material is OUTLINE are skipped (the baked outline shell repeats the hand's triangles). A file
+  // with no skinned mesh counts every mesh.
   let only = new Set((j.nodes || []).filter((n) => n.mesh !== undefined && n.skin !== undefined).map((n) => n.mesh))
   if (!only.size) only = new Set((j.meshes || []).map((_, i) => i))
   let t = 0

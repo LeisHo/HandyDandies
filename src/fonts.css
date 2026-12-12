@@ -1,5 +1,5 @@
-/* Bundled fonts for the Loading Preview > Text dropdown (2026-10-15). Latin subset, regular weight, woff2, all SIL Open Font License 1.1 (see ../fonts/README.txt).
-   A browser downloads an @font-face file only when text actually uses that family, so none of these cost anything at startup unless the loading text is on and the font is selected. */
+/* Fonts for Loading Preview > Text: Latin subset, regular, woff2, SIL OFL 1.1 (../fonts/README.txt).
+   Downloaded only when text uses the family. */
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/inter.woff2") format("woff2"); }
 @font-face { font-family: "Roboto"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/roboto.woff2") format("woff2"); }
 @font-face { font-family: "Open Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/open-sans.woff2") format("woff2"); }

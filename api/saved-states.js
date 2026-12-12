@@ -1,15 +1,9 @@
-// Vercel serverless function behind the dev panel's "Saved Dev Settings" list (2026-10-15, direct request: the saved items must be the same on desktop and mobile). The items used to live in each browser's own
-// localStorage, so a phone started with an empty list. They now live in this repo, one JSON file per item under data/processed/saved-states/ (a small _default.json holds which item is the default), written through
-// GitHub's Contents API exactly like api/save-settings.js writes the live settings, with the same environment variables:
-//   GITHUB_TOKEN            - fine-grained PAT, contents:read+write on this repo
-//   DEV_PANEL_SAVE_SECRET   - shared anti-abuse token; must match the client's copy (POST only)
-// Optional: GITHUB_REPO ("owner/repo", default LeisHo/HandyDandies), GITHUB_BRANCH (default main), SAVED_STATES_DIR (default data/processed/saved-states)
-//
-//   GET                 -> { ok, names: [...], default: "name" | "" }
-//   GET ?name=X         -> { ok, state: <the stored item> }
-//   POST { name, state }-> create / overwrite item X
-//   POST { default: X } -> make X the default ("" clears it)
-//   POST { delete: X }  -> delete item X
+// Vercel function behind "Saved Dev Settings": one JSON file per item under
+// data/processed/saved-states/ (_default.json names the default), shared by all devices. Env:
+// GITHUB_TOKEN, DEV_PANEL_SAVE_SECRET (POST only);
+// optional GITHUB_REPO, GITHUB_BRANCH, SAVED_STATES_DIR.
+// GET -> { ok, names, default }; GET ?name=X -> { ok, state } POST { name, state } saves X; POST {
+// default: X } sets the default ("" clears); POST { delete: X } deletes X.
 
 const DEFAULT_REPO = 'LeisHo/HandyDandies';
 const DEFAULT_BRANCH = 'main';

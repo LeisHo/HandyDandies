@@ -10,20 +10,8 @@ html, body {
   font-family: system-ui, sans-serif;
 }
 
-/* CORRECTED 2026-09-26 -- direct report: "click functions work on
-   desktop, but... Click+Hold... nothing happens at all" on a real
-   mobile touchscreen, while a plain quick tap (Click type) worked fine.
-   `touch-action: none` alone stops the browser's own scroll/pinch-zoom,
-   but does NOT stop iOS Safari's native long-press callout/selection
-   gesture, which can fire around the same ~300-500ms mark this file's
-   own `holdConfirmMs` checks -- cancelling the in-flight pointer
-   sequence exactly when a real Click+Hold gesture needs it to survive,
-   while a quick tap (well under that threshold) is unaffected. The full
-   3-property combination below is the proven, evidence-based fix for
-   this ("confirmed via real device testing" per HANDYSET's own
-   `.dev-header` comment, the same workspace's touch-drag header bar,
-   which needed the exact same trio for reliable sustained touch on iOS
-   Safari) -- `touch-action` alone was not enough there either. */
+/* touch-action alone does not stop iOS Safari's long-press callout / selection, which cancels a
+   Click+Hold; all three properties are needed. */
 #viewport {
   display: block;
   width: 100vw;
@@ -51,51 +39,14 @@ html, body {
   font-size: 14px;
   letter-spacing: 0.04em;
 }
-/* Loading Preview (dev-panel "Loading Preview" group) -- hidden by
-   default; buildLoadingPreview() (main.js) only reveals this when
-   loadingPreviewEnabled/loadingPreviewShowLive is on, so an unused
-   canvas never shows as an empty box. Sized in JS (resizeLoadingPreview())
-   off the Loading Preview Size (Px) slider, not fixed here. A top-level
-   sibling of #loading (NOT a child, as of 2026-09-17) -- deliberately
-   decoupled from #loading's own hidden-once-the-real-field-starts
-   lifecycle, so the new "Show Loading Preview (Live)" checkbox can
-   reveal it again after that point without also re-showing the
-   "Loading hands…" text. `top:50%;left:50%` centers it on the viewport
-   the same way #loading centers itself; the -50%/-50% recentering plus
-   the Offset X/Y sliders' own additional translate() are both applied
-   together in one `transform` value, set entirely in JS
-   (repositionLoadingPreview()), since it has to be recomputed live.
-   z-index: an explicit, very high value -- direct report 2026-09-17
-   ("It should just show ontop of everything in browser") plus a real,
-   confirmed gap: with no z-index at all this WAS relying on default CSS
-   stacking rules (a `position:fixed` element paints after a non-
-   positioned one regardless of DOM order, so it happened to land above
-   #viewport already) but had nothing guaranteeing it stays above the
-   dev panel or any other positioned element added later.
-   CORRECTED 2026-09-20: this canvas is now deliberately BELOW .dp-panel's
-   own z-index (200000, see that rule's own comment) -- the earlier
-   "100000 is comfortably above every other z-index" claim stopped being
-   true the moment Camera Edit Mode started flipping this canvas's
-   `pointer-events` to `auto` (loadingPreviewCameraEditMode, main.js): a
-   higher z-index than the panel meant this canvas also WON pointer hit-
-   testing wherever it visually overlapped the panel (the panel is fully
-   draggable/resizable and this canvas can grow up to 400px via its own
-   Size slider), silently swallowing clicks meant for panel controls
-   underneath it -- confirmed as a real, reported bug ("i cant unclick
-   the checkbox"). The dev panel must always win that comparison, so it
-   was the one moved, not this canvas's own already-correct-for-its-own-
-   purpose value. */
-#loadingPreviewCanvas { display: none; position: fixed; z-index: 100000; pointer-events: none; } /* fixed, not the engine's absolute: an oversized canvas must never widen the page (on a phone it widened the layout viewport and the dev panel disappeared, 2026-10-15) */ /* position / size: UI Layout Engine (lib/ui-engine, applyLoadingPreviewLayout() in main.js) */
-/* Global Pause button (direct request, always visible, not DEV_MODE-
-   gated) -- position/size/colors below are just SANE STARTING DEFAULTS;
-   every one of these is overridden live by main.js's own
-   applyPauseButtonStyle() from the "Pause Button" dev-panel group
-   (perDevice X/Y/size, shared colors/border/opacity), so this rule only
-   needs to keep the button from flashing unstyled for the one frame
-   before that JS runs. z-index sits above the Loading Preview canvas
-   (100000) but below the dev panel itself (200000) -- if the panel is
-   ever dragged over this corner, the panel wins, matching how every
-   other on-screen chrome in this file already layers. */
+/* Loading Preview canvas: hidden until main.js enables it; sized and positioned in JS.
+   A sibling of #loading so "Show Loading Preview (Live)" can show it without the loading text.
+   z-index 100000 must stay below .dp-panel (200000): in Camera Edit Mode it takes pointer events.
+   see CLAUDE.md § Gotchas ("silently defeats ANY") */
+#loadingPreviewCanvas { display: none; position: fixed; z-index: 100000; pointer-events: none; } /* fixed, not the UI Layout Engine's absolute: an oversized canvas would widen the page (on a phone the
+   dev panel vanished). */ /* position / size: UI Layout Engine (lib/ui-engine, applyLoadingPreviewLayout() in main.js) */
+/* Pause / Reset: starting defaults only (applyPauseButtonStyle() overrides them), to avoid an unstyled
+   flash. z-index above the Loading Preview canvas, below the dev panel. */
 #pauseButton, #resetButton {
   position: fixed; top: 12px; left: 12px; z-index: 100001;
   width: 40px; height: 40px; padding: 0; margin: 0;
@@ -106,15 +57,13 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 #pauseButton:hover, #resetButton:hover { background: rgba(0, 0, 0, 0.75); }
-/* The three corner buttons (Pause, Reset, Color Presets) stay hidden until the loading screen is gone (2026-10-15, direct request): body gets .hd-revealed in finalizeReveal(). visibility, not display, so their own styling code is untouched. */
+/* Corner buttons stay hidden until .hd-revealed (set in finalizeReveal()).
+   visibility, not display, so their own styling code is untouched. */
 body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:not(.hd-revealed) #presetButton, body:not(.hd-revealed) #exportLogsButton, body:not(.hd-revealed) #presetPanel { visibility: hidden; pointer-events: none; }
 
-/* ---------------------------------------------------------------------
-   Dev panel (CLAUDE.md Section 12) -- reused verbatim from ADA BATHROOM's
-   devpanel/devPanel.js reference implementation (itself adapted from
-   DICKOCLICKO). Purely the chrome's visual styling; CSS custom properties
-   below are set inline by the panel's own built-in "Dev Panel" group.
---------------------------------------------------------------------- */
+/* Dev panel chrome styling, adapted from ADA BATHROOM's devpanel/devPanel.js (itself from
+   DICKOCLICKO). The CSS custom properties below are set inline by the panel's built-in "Dev Panel"
+   group. */
 .dp-panel {
   position: fixed; top: 10px; right: 10px;
   width: min(320px, calc(100vw - 20px));
@@ -128,33 +77,13 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
      "border-left: 2px solid var(--dev-accent-color)" visual identity mark. */
   border-left: 3px solid var(--dp-accent-color, #7d8cff);
   border-radius: 8px;
-  /* Direct report 2026-09-20 ("when im in Loading Preview Camera Edit
-     Mode, i cant unclick the checkbox. I want the dev panel to be fully
-     functional even in that mode"). Root cause: #loadingPreviewCanvas
-     (style.css) sits at z-index:100000 -- set there per an earlier
-     direct request ("it should just show ontop of everything in
-     browser") from back when its own `pointer-events` was always
-     `none`, so the high z-index only ever affected paint order, never
-     hit-testing. Camera Edit Mode's own onChange (main.js,
-     loadingPreviewCameraEditMode) later flips that canvas to
-     `pointer-events: auto` while active, so a click landing anywhere
-     the panel visually overlaps that canvas (the panel is fully
-     draggable/resizable, §12c, and the canvas is centered and can be
-     resized up to 400px via its own Size slider -- easy to overlap in
-     practice) now hits the canvas -- and therefore OrbitControls, whose
-     own dom element IS that canvas -- instead of the panel underneath
-     it, since a higher z-index wins BOTH paint order and pointer hit-
-     testing. This project's dev panel (including an Undock panel,
-     which also carries the `.dp-panel` class) must always stay
-     genuinely interactive regardless of any other feature's own
-     z-index, so it's raised above the loading-preview canvas's 100000
-     rather than lowering that canvas's (which was deliberately set high
-     for its own, still-valid, "always visible" reason). */
+  /* Above the Loading Preview canvas (100000), which takes pointer events in Camera Edit Mode:
+     the dev panel must always stay clickable. */
   z-index: 200000; user-select: none;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
   display: flex; flex-direction: column;
 }
-/* 2026-10-23: on a phone the default (nothing saved yet) position keeps the same 20 px clear of the right edge that dragging / resizing / a restored position keep (an OS edge-swipe would steal a touch there). */
+/* Phone default position keeps 20 px clear of the right edge (OS edge-swipe would steal touches). */
 @media (max-width: 767px) {
   .dp-panel { right: 20px; width: min(320px, calc(100vw - 40px)); }
 }
@@ -167,10 +96,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-panel.dp-collapsed .dp-resize { display: none; }
 .dp-header {
   padding: 8px 10px; font-weight: 600; font-size: var(--dp-title-font-size, 13px);
-  /* --dp-header-bg-color (Accent Color #2, 2026-09-28) decouples this
-     from --dp-bg-color (the panel BODY background) -- previously this
-     was the only hardcoded color left in the panel with no dev-panel
-     control at all. */
+  /* Header background is separate from the panel body (--dp-bg-color). */
   background: var(--dp-header-bg-color, #25253a); border-radius: 8px 8px 0 0;
   cursor: grab; touch-action: none;
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -184,10 +110,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-panel.dp-caps-title-text .dp-title { text-transform: uppercase; }
 .dp-icon-btn {
   flex: 0 0 auto; width: 18px; height: 18px; line-height: 16px; text-align: center;
-  /* --dp-button-bg-color (Button Color, 2026-09-28) decouples every
-     button's background from the accent/panel colors -- applied here and
-     to .dp-actions/.dp-list-picker-actions/.dp-action-button below,
-     the 4 places a button background was previously hardcoded. */
+  /* Button Color: separate from the accent / panel colors. */
   background: var(--dp-button-bg-color, #3a3a4a); color: var(--dp-text-color, #e8e8f0); border: none; border-radius: 3px;
   cursor: pointer; font-size: 12px; padding: 0;
 }
@@ -195,11 +118,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 /* Pressed-look for a toggled-on header icon button (Text Edit Mode while
    active) and for Add Group while right-click-armed for selection. */
 .dp-icon-btn.active, .dp-icon-btn.armed { background: var(--dp-accent-color, #7d8cff); color: #14142a; }
-/* Set Hotkey feature (2026-09-30, ported from HANDYSET's own devPanel.js).
-   A saved hotkey badge reads as plain colored bold text (not a textbox),
-   in the same --dp-button-bg-color every real dev-panel button already
-   uses. The edit textbox (shown while typing/editing) is a plain small
-   input, left-most in the row (inserted right after .dp-row-handle). */
+/* Set Hotkey: a saved hotkey shows as a bold badge; the edit textbox is a small input at the row's
+   left. */
 .dp-hotkey-badge {
   display: inline-block; color: var(--dp-button-bg-color, #7d8cff); font-weight: bold;
   font-size: var(--dp-settings-title-font-size, 11px); cursor: default; user-select: none;
@@ -221,9 +141,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-hotkey-hud .dp-hotkey-hud-label { font-weight: bold; color: var(--dp-button-bg-color, #7d8cff); }
 .dp-body {
   padding: 4px 8px 10px; overflow-y: auto; flex: 1 1 auto; min-height: 0;
-  /* Thin scrollbar (previously the browser default, ~15-17px) so its own
-     footprint stays clear of .dp-resize-e's inward reach -- see that
-     rule's own comment for the geometry. */
+  /* Thin scrollbar so its footprint stays clear of .dp-resize-e's inward reach (see that rule). */
   scrollbar-width: thin; scrollbar-color: var(--dp-accent-color, #7d8cff) #0f0f18;
 }
 .dp-body::-webkit-scrollbar { width: 8px; }
@@ -245,7 +163,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 }
 .dp-tabs .dp-tab.dp-tab-active { background: var(--dp-accent-color, #7d8cff); color: #14142a; font-weight: 600; }
 .dp-actions { display: flex; gap: 6px; padding: 2px 2px 8px; }
-/* Saved Dev Settings item selector (2026-10-15) */
+/* Saved Dev Settings item selector */
 .dp-ss-list { max-height: 170px; overflow-y: auto; margin-bottom: 5px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; }
 .dp-ss-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; cursor: pointer; user-select: none; }
 .dp-ss-row:hover { background: rgba(255, 255, 255, 0.08); }
@@ -272,12 +190,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   padding: 7px 6px; font-weight: var(--dp-group-weight, 600); font-size: var(--dp-group-title-font-size, 11px);
   letter-spacing: var(--dp-group-letter-spacing, 0px); line-height: var(--dp-group-line-height, 1.4);
   color: var(--dp-group-text-color, var(--dp-text-color, #a9b4ff)); cursor: pointer; display: flex; align-items: center; gap: 6px;
-  /* Accent-tinted chip by default (matching TEMPLATE_DEV_PANEL.html's own
-     ".dev-section-title { background: rgba(0,255,255,0.1) }"; color-mix()
-     degrades to a transparent, i.e. no-op, background on a browser that
-     doesn't support it) -- Group Label Background Color (new control)
-     overrides this with a direct color once set, same as the template's
-     own --dev-group-label-bg-color. */
+  /* Accent-tinted group header; color-mix() degrades to transparent where unsupported.
+     Group Label Background Color overrides it. */
   background: var(--dp-group-label-bg-color, color-mix(in srgb, var(--dp-accent-color, #7d8cff) 12%, transparent));
   border-radius: 4px;
 }
@@ -286,21 +200,11 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-group.collapsed .dp-group-body { display: none; }
 .dp-drag-handle, .dp-row-handle { flex: 0 0 auto; cursor: grab; color: #666; touch-action: none; padding: 0 2px; }
 .dp-drag-handle:active, .dp-row-handle:active { cursor: grabbing; }
-/* Group lock icon -- ported from Clicko's own dev panel ("add a lock icon
-   that i can select. If selected, the settings within that group cannot
-   be reordered or moved into another group"). A sibling of
-   .dp-group-title-text inside .dp-group-header (NOT a child of the title
-   text itself -- openTextEditFor() only rewrites displayEl's own
-   textContent, so a sibling is safe from a rename wiping it out the way
-   Clicko's own version had to specifically guard against via absolute
-   positioning; this engine's flex header lets margin-left:auto just push
-   it to the far right instead). See createGroupElement()/setupReorder()
-   for the actual lock state + reorder-refusal logic. */
+/* Group lock icon: a sibling of the title text, because renaming rewrites that textContent. */
 .dp-group-lock-icon { flex: 0 0 auto; cursor: pointer; opacity: 0.6; padding: 0 2px; }
 .dp-group-lock-icon:hover { opacity: 1; }
-/* Generic collapsible log-box header - ported from
-   TEMPLATE_DEV_PANEL.html 2026-10-11. Independent of the group's own
-   collapse - only hides the log's own scrollable output. */
+/* Collapsible log-box header; independent of the group's own collapse, it only hides the log's
+   scrollable output. */
 .dp-log-box-header {
   display: flex; align-items: center; gap: 4px; cursor: pointer;
   margin-top: 4px; opacity: 0.75; user-select: none;
@@ -308,80 +212,35 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 }
 .dp-log-box-header:hover { opacity: 1; }
 .dp-log-collapsed { display: none !important; }
-/* Undock/Dock button (ported from TEMPLATE_DEV_PANEL.html) -- sits
-   between the group's own device checkbox and the lock icon in DOM
-   order (createGroupElement()), deliberately WITHOUT its own
-   margin-left:auto so it flows normally right up against whichever
-   element ahead of it is doing the actual right-push, rather than
-   claiming a separate share of the flex row's free space (2+ auto
-   margins in one row split the space between them, separating the
-   undock button/lock icon from the pushed checkbox instead of the
-   "always adjacent, right edge" layout requested).
-   CORRECTED 2026-09-20 (direct report: "the Show in Mobile checkbox
-   should be right aligned. It is in Mobile but not in Desktop") -- the
-   original version of this comment put the single auto-margin on the
-   LOCK icon itself, assuming zero-margin siblings before it would get
-   "dragged" along. Measured live: they don't -- margin-left:auto only
-   pushes the element it's on (consuming free space immediately before
-   that element), so the checkbox+undock button stayed clustered near
-   the title while only the lock icon reached the true right edge,
-   leaving a real gap (confirmed ~110-128px live). Moved the single
-   auto-margin onto the group's own cascade checkbox instead (below --
-   now UNSCOPED from `.dp-dynamic-device-checkbox-2nd`, since both the
-   Desktop-tab "Show in Mobile/Landscape" and the Mobile/Landscape-tab
-   "Independent from Desktop" checkbox need the identical push, and only
-   one of the two is ever actually rendered at a time per
-   refreshGroupCascadeChrome()) -- undock/lock keep zero margin and now
-   genuinely ride flush against it, live-verified (checkbox/undock/lock
-   ending within ~6px of the header's own right edge on both tabs,
-   matching the row-level `.dp-dynamic-device-checkbox-2nd` rule below
-   that already worked correctly by relying on incidental row-content
-   width rather than a real auto-margin push). */
-/* --dp-accent-color-3 (Accent Color #3, 2026-09-28) decouples checkbox
-   accent-color + the undock arrow's own color from the main Accent
-   Color -- applied here and to the blanket checkbox rule below. */
+/* Undock button has no margin-left:auto: the single auto margin is on the group cascade checkbox, so
+   checkbox, undock and lock stay adjacent at the right edge. */
+/* Accent Color #3: checkboxes and the undock arrow. */
 .dp-group-undock-btn { flex: 0 0 auto; cursor: pointer; opacity: 0.6; padding: 0 2px; color: var(--dp-accent-color-3, #7d8cff); }
 .dp-group-undock-btn:hover { opacity: 1; }
 .dp-panel input[type=checkbox] { accent-color: var(--dp-accent-color-3, #7d8cff); }
 .dp-group-header > .dp-group-cascade-checkbox { margin-left: auto; }
-/* Locked is the visual INVERSE of unlocked (direct request, 2026-09-17):
-   unlocked stays low-opacity until hovered (rule above); a LOCKED icon
-   is instead full-opacity by default, dropping to the same low opacity
-   on hover -- makes "this group is locked" visible at a glance without
-   needing to hover, while still giving a clear hover affordance either
-   way. */
+/* A locked icon is full-opacity and drops to low opacity on hover (the inverse of unlocked), so a
+   locked group is visible at a glance. */
 .dp-group.dp-group-locked > .dp-group-header > .dp-group-lock-icon { opacity: 1; }
 .dp-group.dp-group-locked > .dp-group-header > .dp-group-lock-icon:hover { opacity: 0.6; }
 /* A freshly-created empty group (see addCustomGroup()) needs a visible,
    hittable drop target even with 0 settings rows in it. */
 .dp-group-body:empty { min-height: 24px; border: 1px dashed #3a3a4a; border-radius: 4px; opacity: 0.6; }
-/* Duplicate-setting validation (Custom Click Functions, see
-   refreshCustomFunctionConflictWarnings()) -- a thin warning-colored left
-   border on the whole group, non-blocking (the group still works exactly
-   as configured; this only flags that it shares a gesture with another
-   enabled custom function). The header's own `title` attribute carries
-   the actual explanation as a native tooltip. */
+/* Duplicate-gesture warning on a custom click function group; non-blocking. */
 .dp-group.dp-group-conflict-warning { box-shadow: inset 3px 0 0 0 #e0a030; }
 /* Responsive Velocity (Cursor Tracking): a Displacement Angle set whose instructions conflict is red, and so is the setting that conflicts. */
 .dp-group.dp-rv-conflict { background: rgba(239, 68, 68, 0.14); box-shadow: inset 3px 0 0 0 #ef4444; }
 .dp-row.dp-rv-conflict-row { background: rgba(239, 68, 68, 0.28); box-shadow: inset 3px 0 0 #ef4444; }
 .dp-rv-add-row button { width: 100%; }
-/* A group nested one level inside another (see setupReorder's own nesting
-   cap) gets an indent + accent border instead of its own top-level
-   top-border, so nesting is visually obvious without needing extra text. */
+/* Nested groups: indent and accent border instead of a top border. */
 .dp-group-body > .dp-group {
   border-top: none;
   margin-left: 8px;
   border-left: 2px solid color-mix(in srgb, var(--dp-accent-color, #7d8cff) 25%, transparent);
 }
 .dp-group-body > .dp-group > .dp-group-header { font-size: calc(var(--dp-group-title-font-size, 11px) * 0.9); }
-/* Add Group moved to a header icon button (2026-09-17, matching
-   TEMPLATE_DEV_PANEL.html's own 2026-09-16 restructure) -- .dp-add-group-row
-   no longer exists in the DOM; see .dp-header-buttons/.dp-icon-btn below. */
-/* Shift+click (or a right-click-armed plain click) selection outline for
-   folding a group/setting into a newly-created group -- see
-   setupDevGroupSelection() in devPanel.js. Outline (not border) so it
-   never shifts layout. */
+/* Selection outline for folding items into a new group (setupDevGroupSelection()).
+   Outline, not border, so layout never shifts. */
 .dp-selected { outline: 1px solid var(--dp-accent-color, #7d8cff); outline-offset: -1px; }
 /* Ctrl+F-style search row (devPanel.js's searchInput/searchCount). */
 .dp-search-row { display: flex; align-items: center; gap: 6px; padding: 2px 2px 8px; }
@@ -391,59 +250,17 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 }
 .dp-search-count { flex: 0 0 auto; font-size: 10px; color: #888; white-space: nowrap; }
 .dp-search-highlight-active { outline: 1px solid #ffcc00; outline-offset: -1px; }
-/* §12f-1 dynamicDevice checkboxes -- row-level (Show in Mobile/Landscape /
-   Independent from Desktop) and group-level cascade counterparts. Small
-   and flex-shrink:0 so they never squeeze a slider/select next to them;
-   a native `title` attribute already supplies the tooltip, no extra CSS
-   needed for that. */
+/* Device checkboxes (row and group cascade); flex-shrink 0 so they never squeeze controls. */
 .dp-dynamic-device-checkbox, .dp-group-cascade-checkbox { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; }
-/* CORRECTED 2026-09-20 -- refreshDynamicDeviceRowChrome() (devPanel.js)
-   used to hide a device-restricted row via inline `row.style.display`,
-   the same property a host app's own conditional-visibility logic (e.g.
-   this project's updateOffsetRotationVisibility()) also writes on the
-   same elements -- whichever ran most recently silently undid the
-   other's hide. Moved device-hiding to this dedicated class instead, so
-   it stacks independently with any host-applied inline `display:none`
-   rather than overwriting it either way. */
+/* Dedicated class for device hiding: inline row.style.display is also written by app logic (e.g.
+   updateOffsetRotationVisibility()) and they undid each other. */
 .dp-row-device-hidden { display: none !important; }
-/* Direct request 2026-09-20 ("every settings group... to have their own
-   checkbox... Only when this checkbox is checked, will that setting
-   group or setting be visible") -- matching CLICKO's own
-   refreshEmptyGroupVisibility(). Toggled by devPanel.js's own
-   refreshEmptyGroupVisibility() the instant a group has no visible rows
-   or subgroups left on Mobile/Landscape; never touched directly. */
+/* Hides groups with no visible rows on Mobile / Landscape (refreshEmptyGroupVisibility()). */
 .dp-group-hidden-empty { display: none !important; }
-/* Direct request: "the 2nd checkbox (the one which regards mobile desktop
-   sync) should be right aligned within the dev panel so they are always on
-   the right edge." Every row's control width varies (a slider vs. a select
-   vs. a checkbox), so the 2 dynamicDevice checkboxes previously landed at a
-   different horizontal position on every row.
-   CORRECTED 2026-09-20 (direct report: "the 'Show in Mobile/Landscape'
-   checkbox for settings still isnt aligned to the right edge... like it
-   is in Mobile tab") -- this rule originally only gave the auto-margin to
-   the 2ND checkbox (Independent from Desktop), leaving the 1ST (Show in
-   Mobile/Landscape, the one actually visible on Desktop) to sit in its
-   natural position right after the row's own control -- which happened
-   to LOOK right-aligned on a wide row (a slider/select whose own content
-   fills most of the row) purely by coincidence of leftover space, but
-   sat nowhere near the edge on a narrow row (a plain checkbox control).
-   Same class of bug as the group-header cascade checkbox fix earlier
-   this same day (CLAUDE.md's own matching CHANGELOG entry) -- unscoped
-   from `-2nd` so BOTH checkboxes get the real auto-margin push; only one
-   is ever actually rendered per row (the other is `display:none`), so
-   whichever is showing gets pushed flush to the row's own right edge
-   reliably, not just by accident of content width. */
+/* Both device checkboxes push to the right edge (only one shows per row), whatever the control width. */
 .dp-dynamic-device-checkbox { margin-left: auto; }
-/* "Mandatory gated subgroup" (Offset/Rotation/Animation Speed Curve/Start
-   Time Curve/Retransition) -- direct request: "checkbox within its
-   label." main.js's own wrapGatedSubgroup() moves the cluster's own
-   On/Off row bodily into the group's header (a real .dp-row, keeping its
-   own data-key so the existing displayValue()/commit() wiring needs zero
-   changes). display:contents drops the row's OWN box so its children
-   (label, checkbox) become direct flex items of the header instead of a
-   nested block -- the label is then hidden outright since the group's
-   own title text already says "Offset"/"Rotation"/etc., leaving just the
-   checkbox sitting inline with the title. */
+/* Gated subgroup: wrapGatedSubgroup() moves the On/Off row into the group header. display:contents
+   drops the row box; its label is hidden since the group title already names it. */
 .dp-group-header .dp-row.dp-group-gate-row { display: contents; }
 .dp-group-header .dp-row.dp-group-gate-row label { display: none; }
 .dp-group-header .dp-row.dp-group-gate-row input[type=checkbox] { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; }
@@ -453,24 +270,13 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   letter-spacing: var(--dp-settings-letter-spacing, 0px); line-height: var(--dp-settings-line-height, 1.4);
   font-weight: var(--dp-settings-weight, 400);
 }
-/* Per-device (perDevice: true) rows used to get a hardcoded yellow label
-   color (#ffd27d) as a visual cue distinguishing them from shared
-   settings -- removed per direct request ("I still see yellow text in
-   my setting titles. Fix that. It should all be the same text color as
-   sset i the dev panel group"). `.dp-per-device` itself is left on the
-   row (buildRow() in devPanel.js) since nothing else currently reads it,
-   but it no longer changes anything visually -- label color now falls
-   through to the normal `.dp-row label` rule above (var(--dp-text-color)). */
 .dp-row input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--dp-slider-color, #7d8cff); }
-/* Editable min/max bound labels flanking a plain slider (2026-09-28,
-   §12h extension) -- small/dim so they read as metadata, not the
-   control's own current value (that's still .dp-num, to the right). */
+/* Editable min / max bound labels beside a slider; small and dim so they read as metadata. */
 .dp-slider-bound {
   flex: 0 0 auto; font-size: 9px; opacity: 0.6; cursor: pointer; min-width: 16px; text-align: center;
 }
 .dp-slider-bound input.dp-minmax-input { width: 46px; font-size: 9px; padding: 1px 2px; }
-/* Locked-bound highlight + the in-edit lock toggle, ported from
-   TEMPLATE_DEV_PANEL.html 2026-10-11. */
+/* Locked slider bound highlight and the in-edit lock toggle. */
 .dp-slider-bound-locked {
   opacity: 1; color: #ff4d4d; font-weight: bold;
   text-shadow: 0 0 3px rgba(255, 77, 77, 0.6);
@@ -485,10 +291,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   background: #0f0f18; color: var(--dp-value-text-color, var(--dp-text-color, #e8e8f0)); border: 1px solid #3a3a4a; border-radius: 4px;
   padding: 2px 4px;
 }
-/* Slider multi-select (Ctrl/Shift+click a value box), CLAUDE.md §12x --
-   ported from HANDO/.claude/TEMPLATE_DEV_PANEL.html; magenta dashed
-   outline, distinct from .dp-selected's own solid outline (a different
-   feature, the top-level fold-into-group selection). */
+/* Slider multi-select outline; distinct from .dp-selected (fold-into-group selection). */
 .dp-num.dp-multiselected { outline: 2px dashed #f0f; outline-offset: 1px; }
 .dp-row input[type=color] { width: 40px; height: 22px; border: 1px solid #3a3a4a; border-radius: 4px; background: none; padding: 0; }
 .dp-text-input {
@@ -519,14 +322,11 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-list-picker-row-default { box-shadow: inset 3px 0 0 var(--dp-accent, #6c8cff); }
 .dp-list-picker-row-default .dp-lp-row-label { font-weight: 600; }
 .dp-list-picker-row-inuse .dp-lp-row-label { color: var(--dp-accent, #6c8cff); }
-/* Shift-click multi-select (added 2026-09-15) -- a distinct outline, not
-   the same solid fill as -selected above, so the single "active" item
-   (what Use/Rename/Overwrite/Delete act on) stays visually distinguishable
-   from the rest of the range (what +Group auto-assigns) rather than every
-   selected row looking identically selected. */
+/* Multi-selected range is outlined only, so the single active item (the one Use / Delete act on)
+   stands out. */
 .dp-list-picker-row-multi-selected { outline: 1px solid var(--dp-accent-color, #7d8cff); outline-offset: -1px; }
 .dp-lp-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Model selectors (2026-11-19, ported from HANDO): muted per-row info (size, triangles ...) and the sort control. */
+/* Model selectors: muted per-row info and the sort control. */
 .dp-lp-row-meta { flex: 0 0 auto; margin-left: auto; padding-left: 8px; font-size: calc(var(--dp-body-font-size, 11px) - 1px); opacity: 0.6; white-space: nowrap; }
 .dp-lp-sort-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
 .dp-lp-sort-label { flex: 0 0 auto; font-size: var(--dp-body-font-size, 11px); opacity: 0.75; }
@@ -540,10 +340,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   padding: 5px 4px; font-size: var(--dp-body-font-size, 11px); cursor: pointer;
 }
 .dp-list-picker-actions button:active { background: color-mix(in srgb, var(--dp-button-bg-color, #3a3a4a) 80%, white 20%); }
-/* A list-picker's OWN groups (§ direct user request: organize saved items
-   into groups, drag to reorder) -- deliberately smaller/lighter than the
-   outer settings-panel's own .dp-group so the 2 nesting levels (panel
-   group > list-picker > list-picker group) stay visually distinct. */
+/* A list-picker's own groups are smaller and lighter than the panel's .dp-group, keeping the two
+   nesting levels (panel group > list-picker > list-picker group) visually distinct. */
 .dp-lp-ungrouped-body { display: flex; flex-direction: column; }
 .dp-lp-group { margin-top: 3px; border-top: 1px solid #2a2a36; }
 .dp-lp-group-header {
@@ -552,10 +350,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   background: color-mix(in srgb, var(--dp-accent-color, #7d8cff) 8%, transparent);
 }
 .dp-lp-group-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
-/* A subgroup nested one level inside another list-picker group (same cap
-   as the outer settings panel's own groups) gets an indent + accent
-   border instead of its own top border, matching .dp-group-body's own
-   identical nested-group treatment. */
+/* A nested list-picker subgroup gets an indent and accent border instead of a top border, like
+   .dp-group-body's nested treatment. */
 .dp-lp-group-body > .dp-lp-group {
   border-top: none; margin-left: 6px;
   border-left: 2px solid color-mix(in srgb, var(--dp-accent-color, #7d8cff) 20%, transparent);
@@ -586,14 +382,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   border: 1px solid #3a3a4a; border-radius: 4px; padding: 3px 4px; font-size: var(--dp-body-font-size, 11px);
 }
 .dp-multi-select-row .dp-action-button { flex: 0 0 auto; }
-/* Collapsible grouped dropdown (buildGroupedDropdown, 2026-10-19) -- an
-   alternative to the plain native <select> above for a row whose options
-   are grouped; panel renders IN-FLOW directly below the trigger, never
-   floating/absolutely-positioned, so it can't be clipped by the dev
-   panel's own scrollable ancestors. .dp-grouped-dropdown-body indenting
-   itself (not just its direct -option children) is what makes nesting
-   compound correctly at any depth, since a body nests inside another
-   body one level per subgroup. */
+/* Collapsible grouped dropdown: opens in flow so scroll ancestors cannot clip it.
+   Indent is on the body itself so nesting compounds at any depth. */
 .dp-multi-select-row .dp-grouped-dropdown { flex: 1 1 auto; min-width: 0; }
 .dp-grouped-dropdown { display: flex; flex-direction: column; }
 .dp-grouped-dropdown-trigger {
@@ -616,11 +406,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-ms-row-handle { flex: 0 0 auto; cursor: grab; color: #666; touch-action: none; padding: 0 2px; }
 .dp-ms-row-handle:active { cursor: grabbing; }
 .dp-multi-select-row.dp-dragging { opacity: .4; }
-/* +Hold row (ported from HANDO, direct request: "i want the hold to be
-   integrated") -- the slider needs its own scoped rule since the
-   existing `.dp-row input[type=range]` rule doesn't reach a
-   `.dp-multi-select-row` (a sibling class, not a `.dp-row`). The label
-   shares the row's own flex layout, styled distinctly from a dropdown. */
+/* +Hold slider: .dp-row input[type=range] does not reach .dp-multi-select-row. */
 .dp-multi-select-row input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--dp-slider-color, #7d8cff); }
 .dp-lp-group-selected > .dp-lp-group-header { outline: 1px solid var(--dp-accent, #6c8cff); outline-offset: -1px; background: rgba(108, 140, 255, 0.18); }
 .dp-lp-toggle-checkbox, .dp-lp-group-toggle { flex: 0 0 auto; margin: 0 6px 0 2px; accent-color: var(--dp-accent3, var(--dp-accent, #6c8cff)); cursor: pointer; }
@@ -633,21 +419,13 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
   border: 1px solid #3a3a4a; border-radius: 4px; padding: 3px 4px; font-size: var(--dp-body-font-size, 11px);
 }
 
-/* Sizes/offsets match TEMPLATE_DEV_PANEL.html's resize handles (20px hit
-   target, -6px straddle-the-border overhang) -- "sized for real touch
-   targets", per that template's own comment; HANDO's previous 8px/14px
-   handles at -4px were the same undersized-hit-target class of bug the
-   template was built to fix (CLAUDE.md Section 12, 2026-09-08 note). */
+/* 20px hit target with a -6px overhang straddling the border, sized for real touch targets. */
 .dp-resize { position: absolute; z-index: 10; touch-action: none; }
 .dp-resize-n, .dp-resize-s { left: 16px; right: 16px; height: 20px; cursor: ns-resize; }
 .dp-resize-n { top: -6px; } .dp-resize-s { bottom: -6px; }
-/* right/left offset moved from -6px to -14px (inward reach 20-14=6px,
-   down from 14px) so this handle's hit-zone stops short of .dp-body's
-   scroll area -- previously it reached 14px inward, past .dp-body's 8px
-   right padding and directly on top of the vertical scrollbar, fighting
-   it for both clicks and visibility. Corners are unaffected (the
-   scrollbar only runs along the vertical edges, and the user's own
-   report named the edge resizer specifically). */
+/* right/left -14px (inward reach 6px) so the edge handle stops short of .dp-body's scroll area and
+   doesn't fight the vertical scrollbar for clicks. Corners are unaffected (the scrollbar runs only
+   along vertical edges). */
 .dp-resize-e, .dp-resize-w { top: 16px; bottom: 16px; width: 20px; cursor: ew-resize; }
 .dp-resize-e { right: -14px; } .dp-resize-w { left: -14px; }
 .dp-resize-ne, .dp-resize-nw, .dp-resize-se, .dp-resize-sw { width: 20px; height: 20px; z-index: 11; }
@@ -655,9 +433,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-resize-nw { top: -6px; left: -6px; cursor: nwse-resize; }
 .dp-resize-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
 .dp-resize-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
-/* Visible grip cue, matching TEMPLATE_DEV_PANEL.html's own resize-handle
-   icons (a bar per edge, a mark per corner) -- HANDO's handles were
-   previously invisible hit-zones with no affordance at all. */
+/* Visible grip cue: a bar per edge, a mark per corner. */
 .dp-resize::after { content: ''; position: absolute; background: var(--dp-accent-color, #7d8cff); opacity: 0.6; border-radius: 1px; }
 .dp-resize-n::after, .dp-resize-s::after { left: 50%; top: 50%; width: 14px; height: 2px; transform: translate(-50%, -50%); }
 .dp-resize-e::after, .dp-resize-w::after { left: 50%; top: 50%; width: 2px; height: 14px; transform: translate(-50%, -50%); }
@@ -667,10 +443,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-resize-se::after { bottom: 6px; right: 6px; }
 .dp-resize-sw::after { bottom: 6px; left: 6px; }
 
-/* 4 independent capitalize toggles (CLAUDE.md §12i), applied on .dp-panel
-   itself by each control's own onChange -- kept decomposed (one per text
-   category) rather than a single shared toggle, matching this project
-   family's own "decompose, don't bundle" dev-panel convention. */
+/* Four independent capitalize toggles (Button/Tab/Group/Settings text), applied on .dp-panel by each
+   control's onChange; kept separate (one per text category) rather than one shared toggle. */
 .dp-panel.dp-caps-button-text .dp-actions button,
 .dp-panel.dp-caps-button-text .dp-list-picker-actions button,
 .dp-panel.dp-caps-button-text .dp-action-button {
@@ -678,10 +452,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 }
 .dp-panel.dp-caps-tab-text .dp-tab { text-transform: uppercase; }
 .dp-panel.dp-caps-group-names .dp-group-title-text { text-transform: uppercase; }
-/* Button text battery (font size/color/spacing/line-height/weight, button
-   height, extra vertical text padding) -- one combined rule covering
-   every dev-panel button, so "Button" means the same thing everywhere
-   rather than only the top Copy/Save/Reset row. */
+/* Button text settings, one rule for every dev-panel button. */
 .dp-actions button, .dp-list-picker-actions button, .dp-action-button {
   color: var(--dp-button-text-color, var(--dp-text-color, #e8e8f0));
   font-size: var(--dp-button-font-size, var(--dp-body-font-size, 11px));
@@ -692,10 +463,8 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 }
 .dp-panel.dp-caps-settings-text .dp-row label { text-transform: uppercase; }
 
-/* ---- Camera Preview (ported from 3JS ENGINE / HANDYSET) ----------------------------------------------------------------------------------
-   Floating secondary-camera panels. The panel is ordinary DOM; its viewport element stays fully transparent because the picture inside it is
-   scissor-rendered into the main canvas at that screen rectangle (renderCameraPreviewViewports() in main.js). z-index sits below the dev panel
-   (the Pose Preview panel that shared its z-index was removed 2026-10-17). */
+/* Camera Preview panels. The viewport element must stay transparent: its picture is scissor-rendered
+   into the main canvas (renderCameraPreviewViewports()). z-index below the dev panel. */
 .camera-preview-panel {
   position: fixed; width: 320px; height: 240px; min-width: 160px; min-height: 120px; z-index: 9000;
   display: flex; flex-direction: column; resize: both; overflow: hidden;
@@ -713,7 +482,7 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .camera-preview-viewport:active { cursor: grabbing; }
 /* A slider whose motion is locked (Lock Camera Pan/Zoom/Rotate on the active preview). */
 .dp-row-locked { opacity: 0.4; }
-/* UI Layout Engine Inspector (lib/ui-engine/inspector.mjs) mounted in Loading Preview > Layout. The engine ships these classes unstyled; themed here with the panel's own colours. */
+/* Theme for the UI Layout Engine Inspector (the engine ships its classes unstyled). */
 .dp-ui-inspector { font-size: 11px; }
 .dp-ui-inspector .ui-inspector-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
 .dp-ui-inspector .ui-inspector-label { color: inherit; opacity: 0.7; min-width: 90px; font-size: 10px; }
@@ -729,5 +498,5 @@ body:not(.hd-revealed) #pauseButton, body:not(.hd-revealed) #resetButton, body:n
 .dp-ui-inspector .ui-inspector-tab-active { opacity: 1; box-shadow: 0 0 0 2px #fff inset; }
 .dp-ui-inspector .ui-inspector-group-label { opacity: 0.7; font-size: 10px; font-style: italic; }
 .dp-ui-inspector .ui-inspector-add-override-picker { border: 1px dashed var(--dp-accent, #7d8cff); padding: 6px; margin-top: 6px; border-radius: 4px; }
-/* 2026-11-19: the Loading Preview Model and Skeleton Model selects stay as the backing controls of their item selectors (list-pickers); only the item selectors are shown. */
+/* These selects only back their item selectors, so they are hidden. */
 .dp-row[data-key="loadingPreviewModelId"], .dp-row[data-key="skelFrontModel"] { display: none !important; }

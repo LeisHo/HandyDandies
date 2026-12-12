@@ -1,25 +1,9 @@
-// Vercel serverless function backing the dev panel's Save/Reset buttons
-// (CLAUDE.md Section 12l). Ported near-verbatim from HANDO's own
-// api/save-settings.js (direct request: "look at hando and see how the
-// save button saves dev panel settings to git. Implement.") -- same
-// mechanism, same env var names, only the repo/branch defaults changed to
-// this project's own. POST commits the posted settings dump to
-// data/processed/dev-panel-settings.json in this repo via GitHub's
-// Contents API, so any device/browser sees the same saved state (not just
-// the one that clicked Save -- this project's own devPanel.js previously
-// had no shared persistence at all, only per-browser localStorage). GET
-// reads that same file back LIVE from the Contents API rather than the
-// same-origin static file, which only reflects whatever was live at the
-// LAST Vercel deployment -- a Save right after a deploy would otherwise be
-// invisible on refresh until the next redeploy.
-//
-// Required Vercel project environment variables (see README.md for setup):
-//   GITHUB_TOKEN            - fine-grained PAT, contents:read+write on this repo
-//   DEV_PANEL_SAVE_SECRET   - shared anti-abuse token; must match the client's copy (POST only -- GET is a read, no write capability to protect)
-// Optional (defaulted below):
-//   GITHUB_REPO             - "owner/repo", defaults to "LeisHo/HandyDandies"
-//   GITHUB_BRANCH           - defaults to "main" (this repo's actual branch)
-//   SETTINGS_FILE_PATH      - defaults to "data/processed/dev-panel-settings.json"
+// Vercel function behind the dev panel's Save/Reset: POST commits the settings dump to
+// SETTINGS_FILE_PATH via GitHub's Contents API; GET reads it live from the API (the deployed static
+// file is only as new as the last deploy).
+// Env: GITHUB_TOKEN (fine-grained PAT, contents read+write), DEV_PANEL_SAVE_SECRET (POST only; client
+// copy must match).
+// Optional: GITHUB_REPO, GITHUB_BRANCH, SETTINGS_FILE_PATH.
 
 const DEFAULT_REPO = 'LeisHo/HandyDandies';
 const DEFAULT_BRANCH = 'main';
@@ -33,9 +17,8 @@ module.exports = async (req, res) => {
 
     const token = process.env.GITHUB_TOKEN;
     const secret = process.env.DEV_PANEL_SAVE_SECRET;
-    // Report exactly which var is missing, not a vague "one of these" --
-    // DEV_PANEL_SAVE_SECRET only gates POST (a write) -- GET is a read with
-    // no write capability to protect, so it only needs GITHUB_TOKEN.
+    // Report exactly which var is missing. DEV_PANEL_SAVE_SECRET gates only POST (a write); GET is a
+    // read and needs only GITHUB_TOKEN.
     const missing = [];
     if (!token) missing.push('GITHUB_TOKEN');
     if (req.method === 'POST' && !secret) missing.push('DEV_PANEL_SAVE_SECRET');
@@ -72,34 +55,15 @@ module.exports = async (req, res) => {
                 return;
             }
             const getData = await getResp.json();
-            // CORRECTED 2026-09-27 -- real production outage, confirmed live
-            // on handy-dandies.vercel.app: GitHub's Contents API only
-            // inlines a file's `content` field for files <= ~1MB; above
-            // that (this file crossed 1.2MB from months of Save/Sync
-            // accumulation) `content` comes back empty while `sha`/`size`/
-            // `download_url` are still present. `JSON.parse('')` on the
-            // empty fallback threw "Unexpected end of JSON input" on EVERY
-            // GET, permanently 500ing the dev panel's own settings restore
-            // -- the live app fell back to its 6-second hardcoded-defaults
-            // timeout on every load (white background, empty custom click
-            // functions, default camera), which read as "everything is
-            // broken" even though no application code was actually at
-            // fault. Fixed by falling back to `download_url` (a raw
-            // githubusercontent.com URL GitHub always provides regardless
-            // of size, up to 100MB) whenever `content` is missing/empty.
+            // The Contents API inlines `content` only for files up to about 1 MB; this file is larger,
+            // so an empty `content` with a `sha` means fetch it raw.
+            // see CLAUDE.md § Gotchas ("Settings GET must never go through")
             let jsonText;
             if (getData.content) {
                 jsonText = Buffer.from(getData.content, 'base64').toString('utf-8');
             } else if (getData.sha) {
-                // CORRECTED 2026-10-04 -- the 2026-09-27 fallback above fetched
-                // `download_url`, which is raw.githubusercontent.com and is CDN-
-                // cached for ~5 minutes, so a reload shortly after a Save served the
-                // PREVIOUS file (confirmed: the endpoint returned
-                // loadingPreviewShowLive=true while the repo's latest commit had
-                // false), which read as "the setting isn't saving" and let the next
-                // Save write the stale values back. The Contents API with the raw
-                // media type returns the same fresh data as the metadata call (up
-                // to 100MB) with no CDN in between.
+                // Raw media type on the Contents API, not download_url: raw.githubusercontent.com is
+                // CDN-cached ~5 minutes and would serve the previous Save after a reload.
                 const rawResp = await fetch(`${apiUrl}?ref=${encodeURIComponent(branch)}`, {
                     headers: { ...headers, Accept: 'application/vnd.github.raw+json' },
                     cache: 'no-store',

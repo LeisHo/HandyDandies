@@ -651,7 +651,7 @@ CHANGELOG.txt's matching 2026-09-15 entry for the full account.
   for OrbitControls to even ignore-or-not.** `#loadingPreviewCanvas` is
   `pointer-events: none` in style.css by design (so the always-on-top,
   z-index:100000 preview never steals clicks meant for the real page
-  underneath it -- see that rule's own 2026-09-17 comment). Adding
+  underneath it). Adding
   interactive Camera Edit Mode (2026-09-19) required its own onChange to
   ALSO flip `loadingPreviewCanvas.style.pointerEvents` between
   `'auto'`/`'none'` live, not just toggle `OrbitControls.enabled` --
@@ -798,8 +798,7 @@ CHANGELOG.txt's matching 2026-09-15 entry for the full account.
   gotcha in the parent workspace `.claude/TEMPLATE_DEV_PANEL.html`
   history, generalized here). This project's project-specific Arm
   Length/Wrist Splay curve widgets (`buildArmLengthCurveWidget()`/
-  `buildWristSplayCurveWidget()`) are deliberately SEPARATE code and do
-  NOT have bezier handles at all (per their own comments) -- this fix
+  `buildWristSplayCurveWidget()`) are deliberately SEPARATE code and do NOT have bezier handles at all -- this fix
   does not apply to them; if a report is ever about THOSE specific
   widgets instead, that's a real "not implemented," not a
   discoverability gap.
@@ -1824,8 +1823,7 @@ CHANGELOG.txt's matching 2026-09-15 entry for the full account.
   had NO entry at all for `multiClickWindowMs` (a 2nd control moved INTO
   this group the same round -- it simply didn't exist in this group's
   saved order yet, since it used to live under "Debug"). This is the
-  exact same class of gap `applyCustomFunctionReferenceLayout()` (see its
-  own comment) already exists to solve for custom-function rows --
+  exact same class of gap `applyCustomFunctionReferenceLayout()` already exists to solve for custom-function rows --
   `enforceCustomClickFunctionsAnchorOrder()` now does the same thing for
   these 2 specific static rows, forcing them to the front AFTER
   `applyOrder()`'s own restore has already run. **Any future request to

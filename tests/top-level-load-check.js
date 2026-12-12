@@ -1,26 +1,15 @@
-// Top-level load check for src/main.js (added 2026-10-04 after a SECOND
-// production outage of the same kind: a module-level `const` declared far
-// below the top-level code that reads it -> temporal-dead-zone
-// ReferenceError -> the whole module aborts -> no hands, no Pause button).
-// `node --check` cannot see this (it is valid syntax, a RUNTIME error), and
-// the local static server in this environment usually truncates main.js so
-// the page can't be loaded to catch it either.
-//
-// This executes main.js's top level in a vm under permissive stubs for
-// three.js / the DOM / devPanel.js. A ReferenceError from load order fires
-// no matter what the stubs return, so it is reliably caught; the stubs do
-// NOT catch genuine logic bugs, and async paths (onRestore ->
-// restoreCustomClickFunctions(), the animation loop) are never reached.
-//
-// Usage:  node tests/top-level-load-check.js [path/to/main.js]
-// Exit code 0 = reached the end of top level; 1 = threw (message printed).
+// Top-level load check for src/main.js: runs it in a vm under stubs to catch load-order errors
+// (temporal dead zone) that node --check cannot see and that kill the whole page. It does not reach
+// async paths or logic bugs.
+// Usage: node tests/top-level-load-check.js [path/to/main.js] (exit 0 = ok, 1 = threw)
+// see CLAUDE.md § Gotchas ("node tests/top-level-load-check.js")
 const fs = require('fs')
 const vm = require('vm')
 const path = require('path')
 
 const file = process.argv[2] || path.join(__dirname, '..', 'src', 'main.js')
 let src = fs.readFileSync(file, 'utf8').replace(/\r/g, '')
-// Every name main.js imports is stubbed automatically (a hand-kept list went stale: a newly imported function used as a bare value failed this check for reasons unrelated to load order).
+// Every name main.js imports is stubbed automatically (a hand-kept list goes stale).
 const importedNames = []
 src.replace(/^import {([^}]*)} from .*$/gm, (m, names) => { names.split(',').forEach((n) => { const nm = n.trim().split(/s+ass+/).pop(); if (nm) importedNames.push(nm) }); return m })
 src = src.replace(/^import .*$/gm, '').replace(/^export /gm, '')
