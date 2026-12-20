@@ -18996,3 +18996,11 @@ Report: "check why on desktop, i only see like 3-6 columns of hands even though 
 - Second timing of the slow Use / Set Default (2026-10-15): With the real settings, 108.7 s of the
   122.7 s spent in applyStoredValues went to about 4,600 onChange calls of 45-135 ms each, almost
   all of them per-function UI refreshes.
+
+## 2026-12-20 - Annotation Mode: page markup tool (main.js?v=625, devPanel.js?v=114, style.css?v=46; fd314410)
+Direct request to port Annotation Mode from MAUVEJAUNE's prototype (src/components/DevAnnotations.tsx) into the shared dev-panel template, then into this project.
+- Ported via .claude/TEMPLATE_DEV_PANEL.html's own vanilla-JS port (CLAUDE.md S12v), not a re-derivation from the React source.
+- A new icon toggle button opens a floating toolbar (Box/Dot/Arrow tools, shape/text color pickers, a per-page annotation count, Copy Notes, Clear Page). Drawing a shape attaches a comment textarea; selected annotations can be moved/resized/relabeled via pointer drag; Esc deselects, Delete/Backspace removes the selection (never while typing). Annotations persist to localStorage (key devAnnotations), debounced 250ms, keyed per page (location.pathname + location.hash by default).
+- This project has no separate floating DEV toggle button (the dev panel toggles only via the D key - see devPanel.js's own keydown handler), so the new button sits alone at the standard bottom-right corner rather than adjacent to one, unlike the template's own version (which does have a DEV button to sit next to).
+- Not ported: MAUVEJAUNE's own "Claude archive" fetch/auto-pickup mechanic (a project-specific AI-apply workflow tied to its own save/sync pipeline). The annotation `reply` field is kept for display only.
+- Checked: node --check on devPanel.js and main.js. NOT checked in a browser - the interaction logic (drag/resize/label-drag, Esc/Delete) was hand-traced against the template's own already-built version, not click-tested.
