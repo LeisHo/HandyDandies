@@ -2738,6 +2738,306 @@ function applyPanelGeometry(panel, geom, applyCollapse = false) { // applyCollap
   if (applyCollapse && geom.collapsed && panel._setCollapsed) panel._setCollapsed(true)
 }
 
+// ================================================================
+// ANNOTATION MODE -- ported from MAUVEJAUNE's prototype (DevAnnotations.tsx)
+// via .claude/TEMPLATE_DEV_PANEL.html's own vanilla-JS port (CLAUDE.md
+// S12v). A dev-only page markup tool: pick a tool (Box/Dot/Arrow), draw
+// directly on the page, type a comment into the box that appears, then
+// "Copy Notes" the whole page's annotations as JSON to paste to Claude.
+//
+// This project has NO separate floating "DEV" toggle button -- the
+// panel itself (.dp-panel) is always built in the DOM once DEV_MODE is
+// on, shown/hidden only via the D key (see the keydown handler further
+// down in initDevPanel()). So "place the annotation button adjacent to
+// the Dev Panel Button" has no literal target here; the icon toggle
+// below sits alone at the standard bottom-right corner (same
+// bottom/right convention every other floating dev-only control in
+// this ecosystem uses) rather than next to a button that doesn't exist.
+//
+// Deliberately NOT ported: MAUVEJAUNE's own "Claude archive" auto-pickup
+// (a fetch of a project-authored JSON file reconciling already-applied
+// annotations) -- out of scope, same as the template's own port. The
+// `reply` field is kept for display only.
+// ----------------------------------------------------------------
+const ANNO_STORE_KEY = 'devAnnotations'
+const ANNO_DEFAULT_COLOR = '#ff2d55'
+const ANNO_DEFAULT_TEXT_COLOR = '#1c1c1c'
+let annoUI = { on: false, tool: null, color: ANNO_DEFAULT_COLOR, textColor: ANNO_DEFAULT_TEXT_COLOR, selected: null, list: [] }
+let annoSaveTimer = null
+let annoToolbarEl = null, annoLayerEl = null, annoToolbarPos = null
+
+function annoPageKey() {
+  if (typeof window.DEV_ANNOTATION_PAGE_KEY === 'function') {
+    try { return String(window.DEV_ANNOTATION_PAGE_KEY()) } catch (e) { /* fall through to the default below */ }
+  }
+  return location.pathname + (location.hash || '')
+}
+function annoReadStore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(ANNO_STORE_KEY) || '')
+    if (s && typeof s === 'object' && s.pages) return s
+  } catch (e) { /* none yet */ }
+  return { v: 1, pages: {} }
+}
+function annoWritePage(list) {
+  const s = annoReadStore()
+  const page = annoPageKey()
+  if (list.length) s.pages[page] = list; else delete s.pages[page]
+  localStorage.setItem(ANNO_STORE_KEY, JSON.stringify(s))
+}
+function annoPersist() {
+  clearTimeout(annoSaveTimer)
+  const list = annoUI.list
+  annoSaveTimer = setTimeout(() => annoWritePage(list), 250)
+}
+function annoSetList(list) { annoUI.list = list; annoPersist(); annoRenderLayer(); annoRenderToolbar() }
+function annoPatch(id, p) { annoSetList(annoUI.list.map((a) => (a.id === id ? Object.assign({}, a, p) : a))) }
+function annoRemove(id) {
+  const wasSelected = annoUI.selected === id
+  annoUI.list = annoUI.list.filter((a) => a.id !== id)
+  if (wasSelected) annoUI.selected = null
+  annoPersist(); annoRenderLayer(); annoRenderToolbar()
+}
+function annoNewId() { return 'a' + Math.random().toString(36).slice(2, 9) }
+
+function annoResizeHandle(left, top, color, startDrag) {
+  const h = el('div', null, { style: 'position:absolute;left:' + (left - 7) + 'px;top:' + (top - 7) + 'px;width:14px;height:14px;border-radius:3px;background:#f5f0e1;border:2px solid ' + color + ';cursor:nwse-resize;pointer-events:auto;' })
+  h.addEventListener('pointerdown', startDrag('resize'))
+  return h
+}
+
+function annoBuildShape(a, n, live, selected, startDrag) {
+  const ev = live ? 'auto' : 'none'
+  const container = el('div', null, { style: 'position:absolute;left:0;top:0;' })
+  const selOutline = selected ? 'outline:2px dashed #f5f0e1;outline-offset:3px;' : ''
+  if (a.type === 'box') {
+    const box = el('div', null, { style: 'position:absolute;left:' + a.x + 'px;top:' + a.y + 'px;width:' + a.w + 'px;height:' + a.h + 'px;border:3px solid ' + a.color + ';background:' + a.color + '1F;border-radius:4px;pointer-events:' + ev + ';cursor:' + (live ? 'move' : 'default') + ';' + selOutline })
+    box.addEventListener('pointerdown', startDrag('move'))
+    container.appendChild(box)
+    if (selected && live) container.appendChild(annoResizeHandle(a.x + a.w, a.y + a.h, a.color, startDrag))
+  } else if (a.type === 'dot') {
+    const dot = el('div', null, { style: 'position:absolute;left:' + (a.x - 11) + 'px;top:' + (a.y - 11) + 'px;width:22px;height:22px;border-radius:50%;background:' + a.color + ';border:2px solid #f5f0e1;color:#f5f0e1;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;pointer-events:' + ev + ';cursor:' + (live ? 'move' : 'default') + ';' + selOutline, textContent: n || '' })
+    dot.addEventListener('pointerdown', startDrag('move'))
+    container.appendChild(dot)
+  } else {
+    const len = Math.hypot(a.w, a.h) || 1
+    const ux = a.w / len, uy = a.h / len
+    const hx = a.w - ux * 14, hy = a.h - uy * 14
+    const headPts = a.w + ',' + a.h + ' ' + (hx - uy * 7) + ',' + (hy + ux * 7) + ' ' + (hx + uy * 7) + ',' + (hy - ux * 7)
+    const svgNS = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(svgNS, 'svg')
+    svg.setAttribute('width', '1'); svg.setAttribute('height', '1')
+    svg.style.cssText = 'position:absolute;left:' + a.x + 'px;top:' + a.y + 'px;overflow:visible;pointer-events:none;'
+    const line = document.createElementNS(svgNS, 'line')
+    line.setAttribute('x1', '0'); line.setAttribute('y1', '0'); line.setAttribute('x2', String(hx)); line.setAttribute('y2', String(hy))
+    line.setAttribute('stroke', a.color); line.setAttribute('stroke-width', '4'); line.setAttribute('stroke-linecap', 'round')
+    svg.appendChild(line)
+    const poly = document.createElementNS(svgNS, 'polygon')
+    poly.setAttribute('points', headPts); poly.setAttribute('fill', a.color)
+    svg.appendChild(poly)
+    const hit = document.createElementNS(svgNS, 'line')
+    hit.setAttribute('x1', '0'); hit.setAttribute('y1', '0'); hit.setAttribute('x2', String(a.w)); hit.setAttribute('y2', String(a.h))
+    hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '16')
+    hit.style.pointerEvents = ev; hit.style.cursor = live ? 'move' : 'default'
+    hit.addEventListener('pointerdown', startDrag('move'))
+    svg.appendChild(hit)
+    if (selected && live) {
+      const c = document.createElementNS(svgNS, 'circle')
+      c.setAttribute('cx', '0'); c.setAttribute('cy', '0'); c.setAttribute('r', '6')
+      c.setAttribute('fill', '#f5f0e1'); c.setAttribute('stroke', a.color); c.setAttribute('stroke-width', '2')
+      svg.appendChild(c)
+    }
+    container.appendChild(svg)
+    if (selected && live) container.appendChild(annoResizeHandle(a.x + a.w, a.y + a.h, a.color, startDrag))
+    if (n > 0) container.appendChild(el('div', null, { style: 'position:absolute;left:' + (a.x - 9) + 'px;top:' + (a.y - 9) + 'px;width:18px;height:18px;border-radius:50%;background:' + a.color + ';color:#f5f0e1;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;pointer-events:none;', textContent: String(n) }))
+  }
+  return container
+}
+
+function annoBuildAnnoView(a, n, live) {
+  const wrap = document.createDocumentFragment()
+  const selected = annoUI.selected === a.id
+  const startDrag = (kind) => (e) => {
+    if (!annoUI.on) return
+    e.stopPropagation()
+    annoUI.selected = a.id
+    let last = { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY }
+    const mv = (ev) => {
+      const np = { x: ev.clientX + window.scrollX, y: ev.clientY + window.scrollY }
+      const dx = np.x - last.x, dy = np.y - last.y
+      last = np
+      const cur = annoUI.list.find((q) => q.id === a.id)
+      if (!cur) return
+      if (kind === 'move') annoPatch(a.id, { x: cur.x + dx, y: cur.y + dy, lx: cur.lx + dx, ly: cur.ly + dy })
+      else if (kind === 'label') annoPatch(a.id, { lx: cur.lx + dx, ly: cur.ly + dy })
+      else annoPatch(a.id, a.type === 'box' ? { w: Math.max(20, cur.w + dx), h: Math.max(20, cur.h + dy) } : { w: cur.w + dx, h: cur.h + dy })
+    }
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', up)
+    annoRenderLayer()
+  }
+  wrap.appendChild(annoBuildShape(a, n, live, selected, startDrag))
+  const box = el('div', 'dp-anno-comment', { style: 'position:absolute;left:' + a.lx + 'px;top:' + a.ly + 'px;width:210px;pointer-events:' + (live ? 'auto' : 'none') + ';' })
+  box.setAttribute('data-anno-id', a.id)
+  box.addEventListener('pointerdown', () => { if (live) { annoUI.selected = a.id; annoRenderLayer() } })
+  if (selected && live) {
+    const head = el('div', null, { style: 'display:flex;align-items:center;gap:6px;background:#1c1c1c;color:#f5f0e1;border-radius:6px 6px 0 0;padding:2px 6px;font-size:11px;' })
+    const grip = el('span', null, { style: 'cursor:move;flex:1;user-select:none;', textContent: '\u2820 #' + n + ' ' + a.type })
+    grip.title = 'Drag to move the comment'
+    grip.addEventListener('pointerdown', startDrag('label'))
+    head.appendChild(grip)
+    const del = el('button', null, { type: 'button', textContent: 'Delete', title: 'Delete this annotation', style: 'background:#c82828;color:#f5f0e1;border:none;border-radius:4px;padding:0 6px;font-size:11px;cursor:pointer;' })
+    del.addEventListener('click', () => annoRemove(a.id))
+    head.appendChild(del)
+    box.appendChild(head)
+  }
+  const ta = el('textarea', null, { value: a.text, readOnly: !live, placeholder: 'Type a comment...', rows: 1, style: 'display:block;width:100%;resize:none;overflow:hidden;background:#f5f0e1;color:' + a.textColor + ';border:2px solid ' + a.color + ';border-radius:' + (selected && live ? '0 0 6px 6px' : '6px') + ';padding:4px 6px;font-size:13px;line-height:1.3;font-family:inherit;outline:none;box-sizing:border-box;pointer-events:' + (live ? 'auto' : 'none') + ';' })
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' }
+  ta.addEventListener('input', () => { annoPatch(a.id, { text: ta.value }); grow() })
+  ta.addEventListener('focus', () => { if (live) { annoUI.selected = a.id; annoRenderLayer() } })
+  box.appendChild(ta)
+  setTimeout(grow, 0)
+  if (a.reply) {
+    const reply = el('div', null, { style: 'background:#fff3c4;color:#5a4300;border:2px solid #c48a3f;border-radius:6px;padding:4px 6px;font-size:12px;margin-top:3px;white-space:pre-wrap;' })
+    reply.innerHTML = '<b>Claude:</b> '
+    reply.appendChild(document.createTextNode(a.reply))
+    box.appendChild(reply)
+  }
+  wrap.appendChild(box)
+  return wrap
+}
+
+function annoRenderDragGhost(layer, d) {
+  const existing = layer.querySelector('.dp-anno-ghost')
+  if (existing) existing.remove()
+  const gx = d.type === 'box' ? Math.min(d.sx, d.cx) : d.sx
+  const gy = d.type === 'box' ? Math.min(d.sy, d.cy) : d.sy
+  const gw = d.type === 'box' ? Math.abs(d.cx - d.sx) : d.cx - d.sx
+  const gh = d.type === 'box' ? Math.abs(d.cy - d.sy) : d.cy - d.sy
+  const fakeA = { id: 'ghost', type: d.type, x: gx, y: gy, w: gw, h: gh, lx: 0, ly: 0, color: annoUI.color, textColor: annoUI.textColor, text: '' }
+  const built = annoBuildShape(fakeA, 0, false, false, () => () => {})
+  built.classList.add('dp-anno-ghost')
+  built.style.opacity = '0.7'
+  layer.appendChild(built)
+}
+
+function annoFinishDraw(d) {
+  let w = d.cx - d.sx, h = d.cy - d.sy
+  const tiny = Math.abs(w) < 6 && Math.abs(h) < 6
+  let x = d.sx, y = d.sy
+  if (d.type === 'box') {
+    if (tiny) { w = 140; h = 80 } else { x = Math.min(d.sx, d.cx); y = Math.min(d.sy, d.cy); w = Math.abs(w); h = Math.abs(h) }
+  } else if (d.type === 'arrow') {
+    if (tiny) { w = 110; h = 0 }
+  } else { w = 0; h = 0 }
+  const lx = d.type === 'dot' ? x + 18 : d.type === 'box' ? x : x + w
+  const ly = d.type === 'dot' ? y - 10 : d.type === 'box' ? y + h + 6 : y + h + 6
+  const a = { id: annoNewId(), type: d.type, x, y, w, h, lx, ly, color: annoUI.color, textColor: annoUI.textColor, text: '' }
+  annoUI.tool = null
+  annoUI.selected = a.id
+  annoSetList(annoUI.list.concat([a]))
+  annoRenderToolbar()
+  setTimeout(() => {
+    const ta = document.querySelector('.dp-anno-comment[data-anno-id="' + a.id + '"] textarea')
+    if (ta) ta.focus()
+  }, 0)
+}
+
+function annoRenderLayer() {
+  if (annoLayerEl) { annoLayerEl.remove(); annoLayerEl = null }
+  const layer = el('div', null, { style: 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;z-index:38;' })
+  const live = annoUI.on && !annoUI.tool
+  annoUI.list.forEach((a, i) => layer.appendChild(annoBuildAnnoView(a, i + 1, live)))
+  if (annoUI.on && annoUI.tool) {
+    const capture = el('div', null, { style: 'position:fixed;inset:0;cursor:crosshair;z-index:39;background:rgba(255,45,85,0.04);' })
+    let drag = null
+    const pageCoord = (e) => ({ x: e.clientX + window.scrollX, y: e.clientY + window.scrollY })
+    capture.addEventListener('pointerdown', (e) => { const p = pageCoord(e); drag = { type: annoUI.tool, sx: p.x, sy: p.y, cx: p.x, cy: p.y }; annoRenderDragGhost(layer, drag) })
+    capture.addEventListener('pointermove', (e) => { if (!drag) return; const p = pageCoord(e); drag.cx = p.x; drag.cy = p.y; annoRenderDragGhost(layer, drag) })
+    capture.addEventListener('pointerup', () => { if (drag) annoFinishDraw(drag); drag = null })
+    layer.appendChild(capture)
+  }
+  document.body.appendChild(layer)
+  annoLayerEl = layer
+}
+
+function annoRenderToolbar() {
+  if (annoToolbarEl) { annoToolbarEl.remove(); annoToolbarEl = null }
+  if (!annoUI.on) return
+  const bar = el('div', 'dp-anno-toolbar')
+  if (annoToolbarPos) { bar.style.left = annoToolbarPos.x + 'px'; bar.style.top = annoToolbarPos.y + 'px' } else { bar.style.left = '10px'; bar.style.bottom = '48px' }
+  const grip = el('span', 'dp-anno-toolbar-grip', { title: 'Drag to move this toolbar', textContent: '\u2820' })
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    const box = bar.getBoundingClientRect()
+    const dx = e.clientX - box.left, dy = e.clientY - box.top
+    let last = { x: box.left, y: box.top }
+    const mv = (ev) => { last = { x: Math.max(0, Math.min(window.innerWidth - 80, ev.clientX - dx)), y: Math.max(0, Math.min(window.innerHeight - 40, ev.clientY - dy)) }; bar.style.left = last.x + 'px'; bar.style.top = last.y + 'px'; bar.style.bottom = 'auto' }
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); annoToolbarPos = last; try { localStorage.setItem('devAnnotationsToolbarPos', JSON.stringify(last)) } catch (e2) { /* ignore */ } }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', up)
+  })
+  bar.appendChild(grip)
+  const toolBtn = (type, label, title) => {
+    const b = el('button', 'dp-anno-tool-btn' + (annoUI.tool === type ? ' active' : ''), { type: 'button', textContent: label, title })
+    b.addEventListener('click', () => { annoUI.tool = annoUI.tool === type ? null : type; annoUI.selected = null; annoRenderToolbar(); annoRenderLayer() })
+    return b
+  }
+  bar.appendChild(toolBtn('box', 'Box', 'Drag on the page to draw a box'))
+  bar.appendChild(toolBtn('dot', 'Dot', 'Click the page to place a dot'))
+  bar.appendChild(toolBtn('arrow', 'Arrow', 'Drag on the page to draw an arrow'))
+  const colorLabel = (text, value, onChange) => {
+    const lab = el('label', null, { textContent: text + ' ' })
+    const inp = el('input', null, { type: 'color', value })
+    inp.addEventListener('input', (e) => onChange(e.target.value))
+    lab.appendChild(inp)
+    return lab
+  }
+  bar.appendChild(colorLabel('Shape', annoUI.color, (v) => { annoUI.color = v; if (annoUI.selected) annoPatch(annoUI.selected, { color: v }) }))
+  bar.appendChild(colorLabel('Text', annoUI.textColor, (v) => { annoUI.textColor = v; if (annoUI.selected) annoPatch(annoUI.selected, { textColor: v }) }))
+  bar.appendChild(el('span', 'dp-anno-toolbar-count', { textContent: annoUI.list.length + ' on this page' }))
+  const copyBtn = el('button', 'dp-anno-tool-btn', { type: 'button', textContent: 'Copy Notes', title: 'Copy every annotation on this page as JSON (to paste to Claude)' })
+  copyBtn.addEventListener('click', async () => {
+    const payload = { page: annoPageKey(), annotations: annoUI.list }
+    try { await navigator.clipboard.writeText(JSON.stringify(payload, null, 1)); copyBtn.textContent = 'Copied!' } catch (e) { copyBtn.textContent = 'Copy failed' }
+    setTimeout(() => { copyBtn.textContent = 'Copy Notes' }, 1500)
+  })
+  bar.appendChild(copyBtn)
+  if (annoUI.list.length) {
+    const clearBtn = el('button', 'dp-anno-tool-btn', { type: 'button', textContent: 'Clear Page', title: 'Delete every annotation on this page' })
+    clearBtn.addEventListener('click', () => { if (window.confirm('Delete all annotations on this page?')) annoSetList([]) })
+    bar.appendChild(clearBtn)
+  }
+  document.body.appendChild(bar)
+  annoToolbarEl = bar
+}
+
+function initAnnotationMode() {
+  const btn = el('button', 'dp-anno-toggle-btn', { type: 'button', title: 'Annotation Mode: mark up the page with boxes/dots/arrows + comments, then Copy Notes to give to Claude', textContent: '\uD83D\uDD8A' })
+  document.body.appendChild(btn)
+  try {
+    const p = JSON.parse(localStorage.getItem('devAnnotationsToolbarPos') || 'null')
+    if (p && typeof p.x === 'number' && typeof p.y === 'number') annoToolbarPos = p
+  } catch (e) { /* ignore */ }
+  annoUI.list = annoReadStore().pages[annoPageKey()] || []
+  btn.addEventListener('click', () => {
+    annoUI.on = !annoUI.on
+    annoUI.tool = null
+    annoUI.selected = null
+    btn.classList.toggle('active', annoUI.on)
+    annoRenderToolbar(); annoRenderLayer()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (!annoUI.on) return
+    const tag = document.activeElement && document.activeElement.tagName
+    const typing = tag === 'TEXTAREA' || tag === 'INPUT'
+    if (e.key === 'Escape') { annoUI.tool = null; annoUI.selected = null; annoRenderToolbar(); annoRenderLayer() }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && annoUI.selected) annoRemove(annoUI.selected)
+  })
+  annoRenderLayer()
+}
+
 export function initDevPanel(groups, opts = {}) {
   devGroups = groups
   storageKeyPrefix = opts.storageKeyPrefix || 'devPanel'
@@ -4406,5 +4706,7 @@ export function initDevPanel(groups, opts = {}) {
   if (opts.organizeSubgroups) opts.organizeSubgroups(groupsEl)
   // Sync the button's pressed look with the restored textEditModeEnabled.
   textEditBtn.classList.toggle('active', textEditModeEnabled)
+  // Annotation Mode -- DEV_MODE-only, same reasoning as everything else past the early return above.
+  initAnnotationMode()
   return cfg
 }
